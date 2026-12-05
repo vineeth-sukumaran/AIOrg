@@ -1,0 +1,140 @@
+import { useCallback, useEffect, useState } from "react";
+
+import { api, errorText } from "./api";
+import type { AppInfo, SetupState, Snapshot } from "./api";
+import { repoName, toolAndModel } from "./format";
+import { Mark } from "./Mark";
+import { Changes } from "./screens/Changes";
+import { Organisation } from "./screens/Organisation";
+import { OwnerChat } from "./screens/OwnerChat";
+import { Progress } from "./screens/Progress";
+import { Settings } from "./screens/Settings";
+
+const SCREENS = [
+  { id: "owner", name: "Product owner" },
+  { id: "progress", name: "Progress" },
+  { id: "organisation", name: "Organisation" },
+  { id: "changes", name: "Change requests" },
+  { id: "settings", name: "Settings" },
+] as const;
+
+type ScreenId = (typeof SCREENS)[number]["id"];
+
+/** The app after setup: navigation, the current screen, and the title block. */
+export function Shell(props: { setup: SetupState; onChangeSetup: () => void }) {
+  const [screen, setScreen] = useState<ScreenId>("owner");
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setSnapshot(await (await api()).snapshot());
+      setError(null);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh, screen]);
+
+  useEffect(() => {
+    void api()
+      .then((a) => a.appInfo())
+      .then(setInfo)
+      .catch(() => setInfo(null));
+  }, []);
+
+  const owner = props.setup.product_owner;
+
+  let body;
+  if (screen === "owner") {
+    body = <OwnerChat owner={owner} onAnswered={() => void refresh()} />;
+  } else if (error) {
+    body = (
+      <div className="page">
+        <p className="status bad" role="alert">
+          {error}
+        </p>
+        <div>
+          <button className="btn" onClick={() => void refresh()}>
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  } else if (!snapshot) {
+    body = (
+      <div className="page soft" role="status">
+        Loading
+      </div>
+    );
+  } else if (screen === "progress") {
+    body = <Progress snapshot={snapshot} />;
+  } else if (screen === "organisation") {
+    body = <Organisation snapshot={snapshot} />;
+  } else if (screen === "changes") {
+    body = <Changes snapshot={snapshot} onAdded={() => void refresh()} />;
+  } else {
+    body = (
+      <Settings setup={props.setup} info={info} onChangeSetup={props.onChangeSetup} />
+    );
+  }
+
+  return (
+    <div className="frame">
+      <aside className="rail">
+        <div className="wordmark">
+          <Mark />
+          AIOrg
+        </div>
+        <nav className="nav" aria-label="Screens">
+          {SCREENS.map((s) => (
+            <button
+              key={s.id}
+              aria-current={s.id === screen ? "page" : undefined}
+              onClick={() => setScreen(s.id)}
+            >
+              {s.name}
+            </button>
+          ))}
+        </nav>
+      </aside>
+
+      <main className={`main ${screen === "owner" ? "fill" : ""}`}>{body}</main>
+
+      <footer className="titleblock">
+        <div>
+          <dl>
+            <dt>Repository</dt>
+            <dd title={props.setup.repository ?? ""}>
+              {repoName(props.setup.repository)}
+            </dd>
+          </dl>
+        </div>
+        <div>
+          <dl>
+            <dt>Workspace</dt>
+            <dd title={props.setup.workspace ?? ""}>
+              {props.setup.workspace ?? "Not set"}
+            </dd>
+          </dl>
+        </div>
+        <div>
+          <dl>
+            <dt>Product owner</dt>
+            <dd>{toolAndModel(owner?.tool ?? null, owner?.model ?? null)}</dd>
+          </dl>
+        </div>
+        <div>
+          <dl>
+            <dt>Version</dt>
+            <dd>{info?.version ?? ""}</dd>
+          </dl>
+        </div>
+      </footer>
+    </div>
+  );
+}

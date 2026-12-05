@@ -1,0 +1,175 @@
+// The data the engine sends to the window. Field names match the Rust
+// types in crates/engine exactly; keep the two in step.
+
+export type ToolId = "ClaudeCode" | "Codex" | "GeminiCli" | "Antigravity";
+
+export interface ToolInfo {
+  id: ToolId;
+  name: string;
+  vendor: string;
+  command: string;
+  installed: boolean;
+  path: string | null;
+  version: string | null;
+  has_connector: boolean;
+}
+
+export interface PlanSetup {
+  tool: ToolId;
+  enabled: boolean;
+  plan_name: string;
+  credits: number | null;
+  share_percent: number;
+  preferred: boolean;
+}
+
+export interface ProductOwnerChoice {
+  tool: ToolId;
+  model: string | null;
+}
+
+export interface SetupState {
+  plans: PlanSetup[];
+  repository: string | null;
+  workspace: string | null;
+  product_owner: ProductOwnerChoice | null;
+  completed: boolean;
+}
+
+export interface SetupView {
+  state: SetupState;
+  problems: string[];
+}
+
+export interface RepositoryCheck {
+  reachable: boolean;
+  message: string;
+}
+
+export interface Usage {
+  input_tokens: number;
+  output_tokens: number;
+  cached_input_tokens: number;
+}
+
+export interface ProbeResult {
+  tool: ToolId;
+  answered: boolean;
+  message: string;
+  model: string | null;
+  usage: Usage;
+}
+
+export type Speaker = "Customer" | "ProductOwner";
+
+export interface ChatTurn {
+  speaker: Speaker;
+  text: string;
+  at: number;
+  tool: ToolId | null;
+  usage: Usage | null;
+}
+
+export interface Chat {
+  turns: ChatTurn[];
+}
+
+export type Urgency = "Immediate" | "Backlog";
+export type ChangeStatus = "New" | "Planned" | "Done" | "Rejected";
+
+export interface ChangeRequest {
+  id: string;
+  text: string;
+  urgency: Urgency;
+  status: ChangeStatus;
+  created_at: number;
+}
+
+export type Side = "Left" | "Right" | "Support";
+export type Scope = "Product" | "Feature" | "SoftwareSystem" | "Component";
+export type SeatState = "Active" | "Dormant";
+
+export interface SeatView {
+  id: string;
+  role: string;
+  role_title: string;
+  processes: string[];
+  scope: string;
+  state: SeatState;
+  standing: boolean;
+  tool: ToolId | null;
+  model: string | null;
+}
+
+export interface ProcessView {
+  id: string;
+  title: string;
+  side: Side;
+  scope: Scope;
+  role_title: string;
+  verified_by: string | null;
+  active_seats: number;
+  queued: number;
+  in_progress: number;
+  done: number;
+  failed: number;
+}
+
+export interface WorkCounts {
+  queued: number;
+  running: number;
+  verifying: number;
+  merged: number;
+  failed: number;
+}
+
+export interface ToolUsageView {
+  tool: ToolId;
+  name: string;
+  plan_name: string;
+  share_percent: number;
+  preferred: boolean;
+  sessions: number;
+  usage: Usage;
+}
+
+export interface Snapshot {
+  setup_completed: boolean;
+  repository: string | null;
+  workspace: string | null;
+  seats: SeatView[];
+  processes: ProcessView[];
+  work: WorkCounts;
+  change_requests: ChangeRequest[];
+  usage: ToolUsageView[];
+}
+
+export interface AppInfo {
+  version: string;
+  data_dir: string;
+}
+
+/** Everything the window can ask the engine to do. */
+export interface Api {
+  appInfo(): Promise<AppInfo>;
+  detectTools(): Promise<ToolInfo[]>;
+  loadSetup(): Promise<SetupView>;
+  saveSetup(state: SetupState): Promise<SetupView>;
+  finishSetup(): Promise<SetupView>;
+  checkRepository(url: string): Promise<RepositoryCheck>;
+  probeTool(tool: ToolId, model: string | null): Promise<ProbeResult>;
+  snapshot(): Promise<Snapshot>;
+  chatHistory(): Promise<Chat>;
+  chatSend(message: string): Promise<ChatTurn>;
+  addChangeRequest(text: string, urgency: Urgency): Promise<ChangeRequest>;
+  /** Opens a folder picker. Resolves to null when the customer cancels. */
+  pickFolder(): Promise<string | null>;
+  openExternal(url: string): Promise<void>;
+}
+
+export const TOOL_NAMES: Record<ToolId, string> = {
+  ClaudeCode: "Claude Code",
+  Codex: "Codex",
+  GeminiCli: "Gemini CLI",
+  Antigravity: "Antigravity",
+};

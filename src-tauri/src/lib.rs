@@ -1,0 +1,146 @@
+//! The desktop shell: a window, and the commands the window may call.
+//! All behaviour lives in the engine crate; this file only passes calls on.
+
+use std::sync::Arc;
+
+use aiorg_engine::chat::{Chat, ChatTurn};
+use aiorg_engine::engine::{ProbeResult, SetupView, Snapshot};
+use aiorg_engine::github::RepositoryCheck;
+use aiorg_engine::setup::SetupState;
+use aiorg_engine::tools::{ToolId, ToolInfo};
+use aiorg_engine::work::{ChangeRequest, Urgency};
+use aiorg_engine::{Engine, EngineError};
+use serde::Serialize;
+use tauri::{Manager, State};
+
+type Shared = Arc<Engine>;
+type CommandResult<T> = Result<T, EngineError>;
+
+/// Runs engine work off the window's thread, so the window stays
+/// responsive while a vendor tool is running.
+async fn off_thread<T, F>(work: F) -> CommandResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> CommandResult<T> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|e| EngineError::Rule(format!("the task stopped unexpectedly: {e}")))?
+}
+
+#[derive(Serialize)]
+struct AppInfo {
+    version: String,
+    data_dir: String,
+}
+
+#[tauri::command]
+fn app_info(app: tauri::AppHandle) -> AppInfo {
+    AppInfo {
+        version: app.package_info().version.to_string(),
+        data_dir: app
+            .path()
+            .app_data_dir()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default(),
+    }
+}
+
+#[tauri::command]
+async fn detect_tools(engine: State<'_, Shared>) -> CommandResult<Vec<ToolInfo>> {
+    let engine = engine.inner().clone();
+    off_thread(move || Ok(engine.detect_tools())).await
+}
+
+#[tauri::command]
+async fn load_setup(engine: State<'_, Shared>) -> CommandResult<SetupView> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.setup()).await
+}
+
+#[tauri::command]
+async fn save_setup(engine: State<'_, Shared>, state: SetupState) -> CommandResult<SetupView> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.save_setup(state)).await
+}
+
+#[tauri::command]
+async fn finish_setup(engine: State<'_, Shared>) -> CommandResult<SetupView> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.finish_setup()).await
+}
+
+#[tauri::command]
+async fn check_repository(
+    engine: State<'_, Shared>,
+    url: String,
+) -> CommandResult<RepositoryCheck> {
+    let engine = engine.inner().clone();
+    off_thread(move || Ok(engine.check_repository(&url))).await
+}
+
+#[tauri::command]
+async fn probe_tool(
+    engine: State<'_, Shared>,
+    tool: ToolId,
+    model: Option<String>,
+) -> CommandResult<ProbeResult> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.probe(tool, model)).await
+}
+
+#[tauri::command]
+async fn snapshot(engine: State<'_, Shared>) -> CommandResult<Snapshot> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.snapshot()).await
+}
+
+#[tauri::command]
+async fn chat_history(engine: State<'_, Shared>) -> CommandResult<Chat> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.chat_history()).await
+}
+
+#[tauri::command]
+async fn chat_send(engine: State<'_, Shared>, message: String) -> CommandResult<ChatTurn> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.chat_send(&message)).await
+}
+
+#[tauri::command]
+async fn add_change_request(
+    engine: State<'_, Shared>,
+    text: String,
+    urgency: Urgency,
+) -> CommandResult<ChangeRequest> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.add_change_request(&text, urgency)).await
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            let engine = Engine::open(data_dir)?;
+            app.manage::<Shared>(Arc::new(engine));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            detect_tools,
+            load_setup,
+            save_setup,
+            finish_setup,
+            check_repository,
+            probe_tool,
+            snapshot,
+            chat_history,
+            chat_send,
+            add_change_request,
+        ])
+        .run(tauri::generate_context!())
+        .expect("AIOrg could not start");
+}

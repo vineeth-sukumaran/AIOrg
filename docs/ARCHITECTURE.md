@@ -1,0 +1,105 @@
+# Architecture
+
+## The parts
+
+```text
+ window (React)  ──commands──▶  shell (Tauri)  ──calls──▶  engine (Rust library)
+   src/                           src-tauri/                 crates/engine/
+                                                                │
+                                              starts, with the customer's sign-in
+                                                                ▼
+                                                 vendor tools on the PC
+                                                 (claude, codex, git)
+```
+
+- **Engine.** Everything the product does. A plain Rust library with no UI
+  and no network code of its own. `Engine` in `engine.rs` is the single
+  entry point.
+- **Shell.** Opens the window, creates the engine with the app's data
+  folder, and exposes one command per engine call. Long calls run off the
+  window's thread.
+- **Window.** Screens only. It asks the engine through `src/api`, which has
+  one typed function per command.
+
+A product server will later hold the confidential logic (role cards, the
+interview bank, the model register, licences). It does not exist yet and
+nothing in this repository depends on it.
+
+## The engine's modules
+
+| Module | Holds |
+| --- | --- |
+| `aspice` | The V as data: processes, their side, their scope, and which process verifies which. |
+| `seat` | Roles, seats and the organisation. Enforces who may recruit whom. |
+| `work` | Change requests and work packages, with the allowed status changes. |
+| `scheduler` | Which queued work packages may start: parallel across components, queued within one. |
+| `knowledge` | Knowledge claims and the trust ladder, with recall when a claim is withdrawn. |
+| `setup` | The customer's setup choices and what is still missing. |
+| `budget` | A record of what each session used. |
+| `chat` | The conversation with the product owner. |
+| `rolecards` | The minimal starter role card. The real ones are not in this repository. |
+| `tools` | Finding vendor tools, and one connector per tool that can run sessions. |
+| `github` | Checks that git can reach the product's repository. |
+| `store` | Saves each kind of data as one JSON file, replaced whole on every save. |
+| `engine` | The entry point that ties these together. |
+
+`seat`, `work`, `scheduler` and `knowledge` are complete as models with
+tests. Version 0.1 only drives `seat` (the product owner) and change
+requests from the app; the rest waits for the planning and build
+milestones.
+
+## How a session runs
+
+One session is one run of a vendor tool for one task.
+
+1. The engine builds a `SessionRequest`: prompt, role card, working folder,
+   model, whether files may be changed, and a time limit.
+2. The connector for the tool turns it into a command line. The prompt goes
+   in on standard input.
+   - Claude Code: `claude -p --output-format json`, the role card through
+     `--append-system-prompt-file`, and `--permission-mode acceptEdits` only
+     when the session may change files.
+   - Codex: `codex exec --json --skip-git-repo-check -C <folder>`, the role
+     card placed before the prompt, and `--sandbox workspace-write` only
+     when the session may change files.
+3. `tools::process` starts the program, enforces the time limit and stops
+   the program together with everything it started if the limit is reached.
+4. The connector reads the tool's output into a `SessionResult`: the text,
+   the session id, the tokens used.
+5. The engine records the usage.
+
+Every session starts fresh. What a seat should remember travels in the
+prompt, which is why the product owner chat sends the recent conversation
+with each message.
+
+The app never sees a login. The vendor tool uses the sign-in the customer
+already saved on the PC.
+
+## Data on the PC
+
+The engine keeps its data in the app's data folder (shown under Settings):
+
+| File | Holds |
+| --- | --- |
+| `setup.json` | Setup choices. |
+| `org.json` | Seats. |
+| `backlog.json` | Change requests and work packages. |
+| `chat.json` | The product owner conversation. |
+| `usage.json` | What each session used. |
+
+Agents work only in the workspace folder the customer chose. The product
+owner reads it but may not change it.
+
+## Milestones
+
+1. **Foundation and setup** (this version).
+2. **Plan.** The product owner turns the conversation into a feature rollout
+   plan, acceptance examples and rules, kept in the GitHub repository. The
+   customer approves the three.
+3. **Build.** Work packages per component, sessions that write code,
+   verification by the opposite seat, merge to the baseline.
+4. **Hire and budget.** Interviews to find the cheapest model that passes
+   each job, the model register, measured plan limits, and scheduling
+   against the customer's reserve.
+5. **Knowledge and product.** Shared knowledge claims, the product server,
+   licences and signed installers.

@@ -1,0 +1,87 @@
+# AIOrg
+
+A desktop app for Windows and Linux that runs an organisation of AI agents on
+your own AI subscriptions. You talk to one agent, the product owner. It plans
+the product and recruits the rest of the organisation, which works along the
+ASPICE V-model.
+
+Private and proprietary. See `LICENSE`.
+
+## What version 0.1 does
+
+- Installs as a normal desktop app on Windows and Linux.
+- Setup in four steps:
+  1. **Connect.** Finds Claude Code, Codex, Gemini CLI and Antigravity on the
+     PC. You choose which subscriptions to use, the GitHub repository and
+     the workspace folder.
+  2. **Discover.** Sends one test message through each chosen tool to
+     confirm your sign-in works, and shows which model answered.
+  3. **Product owner.** You choose the tool and model for the product owner.
+  4. **Reserve.** You set how much of each subscription AIOrg may use.
+- A conversation with the product owner, run through Claude Code or Codex
+  with your own sign-in.
+- Change requests are recorded as backlog or immediate.
+- A progress screen showing the V, the seats and what each tool has used.
+
+## What is not built yet
+
+Each of these is modelled and tested in the engine but not yet driven by the
+app. The app says so on the screens concerned.
+
+- Agreeing the plan: feature rollout plan, acceptance examples and rules.
+- Recruiting seats by interview, and the register of which model fits which
+  job.
+- Running work packages: sessions that write code, verification, merging to
+  the baseline on GitHub.
+- Knowledge claims shared between seats.
+- Measuring plan limits and holding work back at your reserve.
+- Connectors for Gemini CLI and Antigravity (they are detected only).
+- The product server (role cards, interviews, licence) and signed installers.
+
+## Install
+
+Download the installer for your system from the repository's Releases page.
+
+- Windows: the `.exe` setup or the `.msi`. The installers are not signed
+  yet, so Windows shows a SmartScreen warning before running them.
+- Linux: `.deb`, `.rpm` or `.AppImage`.
+
+AIOrg needs at least one of these installed and signed in on the PC:
+Claude Code (`claude`) or Codex (`codex`). It also needs `git`, signed in to
+GitHub.
+
+## Develop
+
+You need Rust (stable), Node.js 22 or newer and, on Linux, the Tauri system
+libraries:
+
+```sh
+sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev \
+  libssl-dev libayatana-appindicator3-dev librsvg2-dev
+```
+
+On Windows you need the Microsoft C++ Build Tools and WebView2 (already part
+of Windows 10 and 11).
+
+```sh
+npm install          # once
+npm run tauri dev    # run the app with live reload
+npm run dev          # the window alone, in a browser, with sample data
+cargo test -p aiorg-engine
+npm run tauri build  # build the installer for the system you are on
+```
+
+`npm run dev` accepts `?stage=ready` in the address to skip setup.
+
+## Release
+
+Push a tag such as `v0.1.0`. GitHub Actions builds the Windows and Linux
+installers and attaches them to a draft release. Details are in `AGENTS.md`.
+
+## Where things are
+
+- `crates/engine` holds all behaviour and its tests.
+- `src-tauri` is the desktop shell.
+- `src` is the window.
+- `docs/ARCHITECTURE.md` explains how the parts fit together.
+- `AGENTS.md` has the rules for changing this repository.

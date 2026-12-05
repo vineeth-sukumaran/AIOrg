@@ -1,0 +1,53 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { Api } from "./types";
+
+export * from "./types";
+
+/** True when the page runs inside the desktop app, false in a plain browser. */
+export const inApp =
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+const desktop: Api = {
+  appInfo: () => invoke("app_info"),
+  detectTools: () => invoke("detect_tools"),
+  loadSetup: () => invoke("load_setup"),
+  saveSetup: (state) => invoke("save_setup", { state }),
+  finishSetup: () => invoke("finish_setup"),
+  checkRepository: (url) => invoke("check_repository", { url }),
+  probeTool: (tool, model) => invoke("probe_tool", { tool, model }),
+  snapshot: () => invoke("snapshot"),
+  chatHistory: () => invoke("chat_history"),
+  chatSend: (message) => invoke("chat_send", { message }),
+  addChangeRequest: (text, urgency) =>
+    invoke("add_change_request", { text, urgency }),
+  pickFolder: async () => {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const picked = await open({ directory: true, multiple: false });
+    return typeof picked === "string" ? picked : null;
+  },
+  openExternal: async (url) => {
+    const { openUrl } = await import("@tauri-apps/plugin-opener");
+    await openUrl(url);
+  },
+};
+
+let cached: Promise<Api> | null = null;
+
+/**
+ * The engine. Inside the desktop app this talks to the real engine. In a
+ * plain browser (`npm run dev`) it loads sample data, so screens can be
+ * worked on without building the app.
+ */
+export function api(): Promise<Api> {
+  cached ??= inApp
+    ? Promise.resolve(desktop)
+    : import("./preview").then((m) => m.preview);
+  return cached;
+}
+
+/** Turns anything thrown by a command into a sentence for the screen. */
+export function errorText(e: unknown): string {
+  if (typeof e === "string") return e;
+  if (e instanceof Error) return e.message;
+  return "Something went wrong. Try again.";
+}

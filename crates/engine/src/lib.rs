@@ -1,0 +1,27 @@
+//! The AIOrg engine.
+//!
+//! This crate holds everything that does not need a window: the ASPICE V
+//! model, seats, work packages, knowledge claims, the setup state, the local
+//! store and the connectors that start vendor command-line tools.
+//!
+//! It has no dependency on Tauri, so it can be tested headless and reused by
+//! a command-line front end later.
+
+pub mod aspice;
+pub mod budget;
+pub mod chat;
+pub mod engine;
+pub mod error;
+pub mod github;
+pub mod ids;
+pub mod knowledge;
+pub mod rolecards;
+pub mod scheduler;
+pub mod seat;
+pub mod setup;
+pub mod store;
+pub mod tools;
+pub mod work;
+
+pub use engine::Engine;
+pub use error::{EngineError, Result};

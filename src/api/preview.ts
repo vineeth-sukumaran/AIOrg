@@ -1,0 +1,299 @@
+// Sample data for working on screens in a plain browser (`npm run dev`).
+// The desktop app never uses this file: it talks to the real engine.
+//
+// Add `?stage=fresh` to the address to start before setup, or
+// `?stage=ready` to start after it. The default is `fresh`.
+
+import type {
+  Api,
+  ChangeRequest,
+  Chat,
+  ProcessView,
+  SeatView,
+  SetupState,
+  SetupView,
+  Snapshot,
+  ToolId,
+  ToolInfo,
+} from "./types";
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const now = () => Math.floor(Date.now() / 1000);
+const ready =
+  new URLSearchParams(window.location.search).get("stage") === "ready";
+
+const tools: ToolInfo[] = [
+  {
+    id: "ClaudeCode",
+    name: "Claude Code",
+    vendor: "Anthropic",
+    command: "claude",
+    installed: true,
+    path: "/usr/local/bin/claude",
+    version: "0.0.0 (sample)",
+    has_connector: true,
+  },
+  {
+    id: "Codex",
+    name: "Codex",
+    vendor: "OpenAI",
+    command: "codex",
+    installed: true,
+    path: "/usr/local/bin/codex",
+    version: "0.0.0 (sample)",
+    has_connector: true,
+  },
+  {
+    id: "GeminiCli",
+    name: "Gemini CLI",
+    vendor: "Google",
+    command: "gemini",
+    installed: false,
+    path: null,
+    version: null,
+    has_connector: false,
+  },
+  {
+    id: "Antigravity",
+    name: "Antigravity",
+    vendor: "Google",
+    command: "agy",
+    installed: true,
+    path: "/usr/local/bin/agy",
+    version: "0.0.0 (sample)",
+    has_connector: false,
+  },
+];
+
+let setup: SetupState = {
+  plans: tools.map((t) => ({
+    tool: t.id,
+    enabled: ready && (t.id === "ClaudeCode" || t.id === "Codex"),
+    plan_name: ready ? (t.id === "ClaudeCode" ? "Max" : "Pro") : "",
+    credits: null,
+    share_percent: 50,
+    preferred: ready && t.id === "Codex",
+  })),
+  repository: ready ? "https://github.com/sample/product" : null,
+  workspace: ready ? "/home/sample/product" : null,
+  product_owner: ready ? { tool: "ClaudeCode", model: null } : null,
+  completed: ready,
+};
+
+const chat: Chat = {
+  turns: ready
+    ? [
+        {
+          speaker: "Customer",
+          text: "I want a desktop notes app that syncs between my laptop and phone.",
+          at: now() - 900,
+          tool: null,
+          usage: null,
+        },
+        {
+          speaker: "ProductOwner",
+          text: "Understood. Three questions before I propose features:\n\n1. Should notes work without an internet connection and sync later?\n2. Text only, or also images and files?\n3. Is this for you alone, or will others share notes with you?",
+          at: now() - 860,
+          tool: "ClaudeCode",
+          usage: { input_tokens: 5200, output_tokens: 140, cached_input_tokens: 4100 },
+        },
+      ]
+    : [],
+};
+
+const changes: ChangeRequest[] = ready
+  ? [
+      {
+        id: "cr-sample-1",
+        text: "Add search across all notes.",
+        urgency: "Backlog",
+        status: "New",
+        created_at: now() - 400,
+      },
+    ]
+  : [];
+
+const sessions: Record<ToolId, number> = {
+  ClaudeCode: ready ? 1 : 0,
+  Codex: 0,
+  GeminiCli: 0,
+  Antigravity: 0,
+};
+
+function problems(s: SetupState): string[] {
+  const out: string[] = [];
+  const enabled = s.plans.filter((p) => p.enabled);
+  if (enabled.length === 0) out.push("Choose at least one AI subscription.");
+  if (!s.repository?.trim()) out.push("Enter the GitHub repository.");
+  if (!s.workspace?.trim()) out.push("Choose the workspace folder.");
+  if (!s.product_owner) out.push("Choose the tool for the product owner.");
+  else if (!enabled.some((p) => p.tool === s.product_owner?.tool))
+    out.push(
+      "The product owner uses a tool that is not among the chosen subscriptions.",
+    );
+  return out;
+}
+
+const view = (): SetupView => ({
+  state: structuredClone(setup),
+  problems: problems(setup),
+});
+
+const V: Array<[string, string, ProcessView["side"], ProcessView["scope"], string, string | null]> = [
+  ["SYS.1", "Requirements elicitation", "Left", "Product", "Product owner", null],
+  ["SYS.2", "System requirements", "Left", "Feature", "Feature owner", "SYS.5"],
+  ["SYS.3", "System architecture", "Left", "Product", "System architect", "SYS.4"],
+  ["SWE.1", "Software requirements", "Left", "SoftwareSystem", "Software architect", "SWE.6"],
+  ["SWE.2", "Software architecture", "Left", "SoftwareSystem", "Software architect", "SWE.5"],
+  ["SWE.3", "Detailed design and units", "Left", "Component", "Developer", "SWE.4"],
+  ["SWE.4", "Unit verification", "Right", "Component", "Verifier", null],
+  ["SWE.5", "Software integration", "Right", "SoftwareSystem", "Software integration tester", null],
+  ["SWE.6", "Software test", "Right", "SoftwareSystem", "Software tester", null],
+  ["SYS.4", "System integration", "Right", "Product", "System integration tester", null],
+  ["SYS.5", "System test", "Right", "Feature", "Feature tester", null],
+];
+
+function snapshot(): Snapshot {
+  const seats: SeatView[] =
+    setup.completed && setup.product_owner
+      ? [
+          {
+            id: "seat-sample-po",
+            role: "ProductOwner",
+            role_title: "Product owner",
+            processes: ["SYS.1", "MAN.3", "SUP.10"],
+            scope: "product",
+            state: "Active",
+            standing: true,
+            tool: setup.product_owner.tool,
+            model: setup.product_owner.model,
+          },
+        ]
+      : [];
+  return {
+    setup_completed: setup.completed,
+    repository: setup.repository,
+    workspace: setup.workspace,
+    seats,
+    processes: V.map(([id, title, side, scope, role_title, verified_by]) => ({
+      id,
+      title,
+      side,
+      scope,
+      role_title,
+      verified_by,
+      active_seats: id === "SYS.1" ? seats.length : 0,
+      queued: 0,
+      in_progress: 0,
+      done: 0,
+      failed: 0,
+    })),
+    work: { queued: 0, running: 0, verifying: 0, merged: 0, failed: 0 },
+    change_requests: structuredClone(changes),
+    usage: setup.plans
+      .filter((p) => p.enabled)
+      .map((p) => ({
+        tool: p.tool,
+        name: tools.find((t) => t.id === p.tool)?.name ?? p.tool,
+        plan_name: p.plan_name,
+        share_percent: p.share_percent,
+        preferred: p.preferred,
+        sessions: sessions[p.tool],
+        usage: {
+          input_tokens: sessions[p.tool] * 5200,
+          output_tokens: sessions[p.tool] * 140,
+          cached_input_tokens: sessions[p.tool] * 4100,
+        },
+      })),
+  };
+}
+
+export const preview: Api = {
+  appInfo: async () => ({ version: "preview", data_dir: "(sample data)" }),
+  detectTools: async () => {
+    await wait(350);
+    return structuredClone(tools);
+  },
+  loadSetup: async () => view(),
+  saveSetup: async (state) => {
+    const wasCompleted = setup.completed;
+    setup = structuredClone(state);
+    setup.completed = wasCompleted && problems(setup).length === 0;
+    return view();
+  },
+  finishSetup: async () => {
+    const open = problems(setup);
+    if (open.length > 0) throw `setup is not finished: ${open.join(" ")}`;
+    setup.completed = true;
+    return view();
+  },
+  checkRepository: async (url) => {
+    await wait(500);
+    const ok = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+/.test(url.trim());
+    return {
+      reachable: ok,
+      message: ok
+        ? "Git can reach this repository."
+        : "This is not a GitHub repository address.",
+    };
+  },
+  probeTool: async (tool) => {
+    await wait(900);
+    const info = tools.find((t) => t.id === tool);
+    if (!info?.has_connector)
+      return {
+        tool,
+        answered: false,
+        message: `${info?.name ?? tool} cannot be run by this version yet`,
+        model: null,
+        usage: { input_tokens: 0, output_tokens: 0, cached_input_tokens: 0 },
+      };
+    sessions[tool] += 1;
+    return {
+      tool,
+      answered: true,
+      message: "READY",
+      model: tool === "ClaudeCode" ? "sample-model" : null,
+      usage: { input_tokens: 5200, output_tokens: 4, cached_input_tokens: 4100 },
+    };
+  },
+  snapshot: async () => snapshot(),
+  chatHistory: async () => structuredClone(chat),
+  chatSend: async (message) => {
+    await wait(1200);
+    const tool = setup.product_owner?.tool ?? "ClaudeCode";
+    chat.turns.push({
+      speaker: "Customer",
+      text: message,
+      at: now(),
+      tool: null,
+      usage: null,
+    });
+    const turn = {
+      speaker: "ProductOwner" as const,
+      text: "This is a sample answer. In the desktop app, your product owner answers here through your own subscription.",
+      at: now(),
+      tool,
+      usage: { input_tokens: 5400, output_tokens: 32, cached_input_tokens: 4100 },
+    };
+    chat.turns.push(turn);
+    sessions[tool] += 1;
+    return structuredClone(turn);
+  },
+  addChangeRequest: async (text, urgency) => {
+    if (!text.trim()) throw "a change request needs a description";
+    const cr: ChangeRequest = {
+      id: `cr-sample-${changes.length + 1}`,
+      text: text.trim(),
+      urgency,
+      status: "New",
+      created_at: now(),
+    };
+    changes.push(cr);
+    return structuredClone(cr);
+  },
+  pickFolder: async () => "/home/sample/product",
+  openExternal: async (url) => {
+    window.open(url, "_blank", "noopener");
+  },
+};

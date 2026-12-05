@@ -1,0 +1,259 @@
+import { useCallback, useEffect, useState } from "react";
+
+import { api, errorText } from "../api";
+import type {
+  PlanSetup,
+  ProbeResult,
+  SetupState,
+  SetupView,
+  ToolId,
+  ToolInfo,
+} from "../api";
+import { Mark } from "../Mark";
+import { ConnectStep, DiscoverStep, OwnerStep, ReserveStep } from "./steps";
+
+export interface Probe {
+  running: boolean;
+  result: ProbeResult | null;
+}
+
+/** What every setup step receives. */
+export interface StepProps {
+  state: SetupState;
+  tools: ToolInfo[] | null;
+  probes: Partial<Record<ToolId, Probe>>;
+  change: (patch: Partial<SetupState>) => void;
+  changePlan: (tool: ToolId, patch: Partial<PlanSetup>) => void;
+  detect: () => void;
+  probe: (tool: ToolId) => void;
+}
+
+const STEPS = [
+  { name: "Connect", view: ConnectStep },
+  { name: "Discover", view: DiscoverStep },
+  { name: "Product owner", view: OwnerStep },
+  { name: "Reserve", view: ReserveStep },
+] as const;
+
+/** Whether the customer has done what a step asks for. */
+function stepDone(index: number, s: SetupState, probes: StepProps["probes"]) {
+  const enabled = s.plans.filter((p) => p.enabled);
+  switch (index) {
+    case 0:
+      return (
+        enabled.length > 0 && !!s.repository?.trim() && !!s.workspace?.trim()
+      );
+    case 1:
+      return (
+        enabled.length > 0 &&
+        enabled.every((p) => probes[p.tool]?.result?.answered)
+      );
+    case 2:
+      return (
+        !!s.product_owner && enabled.some((p) => p.tool === s.product_owner?.tool)
+      );
+    default:
+      return s.completed;
+  }
+}
+
+export function SetupFlow(props: {
+  initial: SetupView;
+  onFinished: (view: SetupView) => void;
+  /** Present when changing a finished setup; closes without finishing. */
+  onCancel?: () => void;
+}) {
+  const editing = props.initial.state.completed;
+  const [state, setState] = useState<SetupState>(props.initial.state);
+  const [problems, setProblems] = useState<string[]>(props.initial.problems);
+  const [step, setStep] = useState(0);
+  const [tools, setTools] = useState<ToolInfo[] | null>(null);
+  const [probes, setProbes] = useState<StepProps["probes"]>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const detect = useCallback(async () => {
+    setTools(null);
+    try {
+      setTools(await (await api()).detectTools());
+    } catch (e) {
+      setTools([]);
+      setError(errorText(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    void detect();
+  }, [detect]);
+
+  const change = (patch: Partial<SetupState>) =>
+    setState((s) => ({ ...s, ...patch }));
+
+  const changePlan = (tool: ToolId, patch: Partial<PlanSetup>) =>
+    setState((s) => ({
+      ...s,
+      plans: s.plans.map((p) => (p.tool === tool ? { ...p, ...patch } : p)),
+    }));
+
+  const probe = async (tool: ToolId) => {
+    setProbes((p) => ({ ...p, [tool]: { running: true, result: null } }));
+    try {
+      const model =
+        state.product_owner?.tool === tool ? state.product_owner.model : null;
+      const result = await (await api()).probeTool(tool, model);
+      setProbes((p) => ({ ...p, [tool]: { running: false, result } }));
+    } catch (e) {
+      setProbes((p) => ({
+        ...p,
+        [tool]: {
+          running: false,
+          result: {
+            tool,
+            answered: false,
+            message: errorText(e),
+            model: null,
+            usage: { input_tokens: 0, output_tokens: 0, cached_input_tokens: 0 },
+          },
+        },
+      }));
+    }
+  };
+
+  /** Saves the choices so far; they survive closing the app mid-setup. */
+  const save = async (): Promise<SetupView | null> => {
+    setError(null);
+    try {
+      const saved = await (await api()).saveSetup(state);
+      setProblems(saved.problems);
+      return saved;
+    } catch (e) {
+      setError(errorText(e));
+      return null;
+    }
+  };
+
+  const go = async (to: number) => {
+    setBusy(true);
+    const saved = await save();
+    setBusy(false);
+    if (saved) setStep(to);
+  };
+
+  const finish = async () => {
+    setBusy(true);
+    const saved = await save();
+    if (saved && saved.problems.length === 0) {
+      try {
+        props.onFinished(await (await api()).finishSetup());
+        return;
+      } catch (e) {
+        setError(errorText(e));
+      }
+    }
+    setBusy(false);
+  };
+
+  const last = step === STEPS.length - 1;
+  const Current = STEPS[step].view;
+
+  return (
+    <div className="setup">
+      <aside className="setup-rail">
+        <div className="intro stack tight">
+          <div className="wordmark" style={{ padding: 0 }}>
+            <Mark />
+            AIOrg
+          </div>
+          <p className="soft small">
+            {editing
+              ? "Change your setup. Work in progress is not affected."
+              : "Four steps, then you meet your product owner."}
+          </p>
+        </div>
+        <ol className="steps">
+          {STEPS.map((s, i) => (
+            <li key={s.name}>
+              <button
+                aria-current={i === step ? "step" : undefined}
+                disabled={busy}
+                onClick={() => void go(i)}
+              >
+                <span>{s.name}</span>
+                {stepDone(i, state, probes) && <span className="done">Done</span>}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </aside>
+
+      <div className="setup-body">
+        <div className="setup-step">
+          <Current
+            state={state}
+            tools={tools}
+            probes={probes}
+            change={change}
+            changePlan={changePlan}
+            detect={() => void detect()}
+            probe={(tool) => void probe(tool)}
+          />
+
+          {last && problems.length > 0 && (
+            <div className="problem" role="status">
+              <strong>Still needed before setup can finish</strong>
+              <ul>
+                {problems.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {error && (
+            <p className="status bad" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <div className="setup-foot">
+          <div className="row">
+            {step > 0 && (
+              <button className="btn" disabled={busy} onClick={() => void go(step - 1)}>
+                Back
+              </button>
+            )}
+            {props.onCancel && (
+              <button className="btn quiet" disabled={busy} onClick={props.onCancel}>
+                Close
+              </button>
+            )}
+          </div>
+          {last ? (
+            <div className="row">
+              {problems.length > 0 && (
+                <button className="btn" disabled={busy} onClick={() => void save()}>
+                  Check again
+                </button>
+              )}
+              <button
+                className="btn primary"
+                disabled={busy}
+                onClick={() => void finish()}
+              >
+                {editing ? "Save setup" : "Finish setup"}
+              </button>
+            </div>
+          ) : (
+            <button
+              className="btn primary"
+              disabled={busy}
+              onClick={() => void go(step + 1)}
+            >
+              Continue
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
