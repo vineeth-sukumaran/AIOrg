@@ -17,14 +17,17 @@ Private and proprietary. See `LICENSE`.
      product's repository the app guides you: it opens GitHub's own page
      with the name filled in to create a private one, or takes the address
      of one you have, then checks that Git can reach it.
-  2. **Discover.** Sends one test message through each chosen tool to
-     confirm your sign-in works, and shows which model answered.
+  2. **Discover.** Asks each chosen tool about itself and shows what it
+     reports: whether it is signed in, your plan, its models, how much of
+     the plan is left and any prepaid credits. Nothing is typed in, and
+     asking uses none of your plan. A test message is optional.
   3. **Product owner.** You choose the tool and model for the product owner.
   4. **Reserve.** You set how much of each subscription AIOrg may use.
 - A conversation with the product owner, run through Claude Code, Codex or
   Antigravity with your own sign-in.
 - Change requests are recorded as backlog or immediate.
-- A progress screen showing the V, the seats and what each tool has used.
+- A progress screen showing the V, the seats, what is left on each plan as
+  the tool reports it, and what AIOrg itself has used.
 
 ## What is not built yet
 
@@ -37,7 +40,8 @@ app. The app says so on the screens concerned.
 - Running work packages: sessions that write code, verification, merging to
   the baseline on GitHub.
 - Knowledge claims shared between seats.
-- Measuring plan limits and holding work back at your reserve.
+- Holding work back at your reserve, and measuring what is left for tools
+  that do not report it (Claude Code reports its sign-in and plan only).
 - The product server (role cards, interviews, licence) and signed installers.
 
 ## Install

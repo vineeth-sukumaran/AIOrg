@@ -72,7 +72,7 @@ export function Shell(props: { setup: SetupState; onChangeSetup: () => void }) {
       </div>
     );
   } else if (screen === "progress") {
-    body = <Progress snapshot={snapshot} />;
+    body = <Progress snapshot={snapshot} onChanged={() => void refresh()} />;
   } else if (screen === "organisation") {
     body = <Organisation snapshot={snapshot} />;
   } else if (screen === "changes") {

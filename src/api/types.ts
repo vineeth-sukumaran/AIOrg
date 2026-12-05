@@ -20,8 +20,6 @@ export interface ToolInfo {
 export interface PlanSetup {
   tool: ToolId;
   enabled: boolean;
-  plan_name: string;
-  credits: number | null;
   share_percent: number;
   preferred: boolean;
 }
@@ -77,6 +75,36 @@ export interface Usage {
   input_tokens: number;
   output_tokens: number;
   cached_input_tokens: number;
+}
+
+export interface ModelInfo {
+  /** The name the tool accepts for its model option. */
+  id: string;
+  name: string;
+  description: string | null;
+  is_default: boolean;
+}
+
+/** One usage limit of a plan, as the tool reports it. */
+export interface Limit {
+  name: string;
+  remaining_percent: number | null;
+  /** Seconds since 1970. */
+  resets_at: number | null;
+}
+
+/** What a tool says about itself. Nothing in it is typed in or assumed. */
+export interface Discovery {
+  tool: ToolId;
+  at: number;
+  /** null when the tool does not say without running a session. */
+  signed_in: boolean | null;
+  plan: string | null;
+  credits: number | null;
+  models: ModelInfo[];
+  limits: Limit[];
+  not_reported: string[];
+  problem: string | null;
 }
 
 export interface ProbeResult {
@@ -153,11 +181,11 @@ export interface WorkCounts {
 export interface ToolUsageView {
   tool: ToolId;
   name: string;
-  plan_name: string;
   share_percent: number;
   preferred: boolean;
   sessions: number;
   usage: Usage;
+  discovery: Discovery | null;
 }
 
 export interface Snapshot {
@@ -187,6 +215,9 @@ export interface Api {
   newRepositoryLink(product: string): Promise<NewRepositoryLink>;
   checkRepository(address: string): Promise<RepositoryCheck>;
   probeTool(tool: ToolId, model: string | null): Promise<ProbeResult>;
+  /** Asks a tool about itself. Uses none of the customer's plan. */
+  discoverTool(tool: ToolId): Promise<Discovery>;
+  discoveries(): Promise<Discovery[]>;
   snapshot(): Promise<Snapshot>;
   chatHistory(): Promise<Chat>;
   chatSend(message: string): Promise<ChatTurn>;

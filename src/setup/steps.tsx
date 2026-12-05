@@ -1,6 +1,8 @@
+import { useEffect } from "react";
+
 import { api, TOOL_NAMES } from "../api";
-import type { ToolInfo } from "../api";
-import { usageText } from "../format";
+import type { Discovery, ToolId, ToolInfo } from "../api";
+import { count, limitText, plural, usageText } from "../format";
 import { RepositoryGuide } from "./RepositoryGuide";
 import type { StepProps } from "./SetupFlow";
 
@@ -61,22 +63,6 @@ export function ConnectStep({ state, tools, change, changePlan, detect }: StepPr
                       <span className="soft">by {tool.vendor}</span>
                     </label>
                     <ToolFound tool={tool} />
-                    {enabled && plan && (
-                      <div className="inline-fields">
-                        <div className="field">
-                          <label htmlFor={`plan-${tool.id}`}>Your plan</label>
-                          <input
-                            id={`plan-${tool.id}`}
-                            className="input"
-                            placeholder="For example Max or Pro"
-                            value={plan.plan_name}
-                            onChange={(e) =>
-                              changePlan(tool.id, { plan_name: e.target.value })
-                            }
-                          />
-                        </div>
-                      </div>
-                    )}
                   </div>
                 </div>
               );
@@ -135,17 +121,27 @@ function ToolFound({ tool }: { tool: ToolInfo }) {
   );
 }
 
-/** Step 2: confirm each chosen tool answers with the customer's sign-in. */
-export function DiscoverStep({ state, tools, probes, probe }: StepProps) {
+/** Step 2: what each chosen tool reports about itself. */
+export function DiscoverStep({ state, tools, probes, probe, found, discover }: StepProps) {
   const chosen = state.plans.filter((p) => p.enabled);
+  const chosenTools = chosen.map((p) => p.tool).join(",");
+
+  // Ask each chosen tool once when this step opens.
+  useEffect(() => {
+    for (const tool of chosenTools.split(",").filter(Boolean) as ToolId[]) {
+      if (!found[tool]) discover(tool);
+    }
+    // Only the list of chosen tools should start this again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chosenTools]);
 
   return (
     <>
       <header className="stack tight">
-        <h1>Check that each tool answers</h1>
+        <h1>See what each subscription offers</h1>
         <p className="soft">
-          AIOrg sends one short message through each tool, using your own
-          sign-in. Each test uses a small amount of your subscription.
+          AIOrg asks each tool about your plan, its models and its limits.
+          Asking uses none of your plan.
         </p>
       </header>
 
@@ -155,49 +151,68 @@ export function DiscoverStep({ state, tools, probes, probe }: StepProps) {
         <div>
           {chosen.map((plan) => {
             const info = tools?.find((t) => t.id === plan.tool);
-            const state = probes[plan.tool];
-            const result = state?.result;
+            const tested = probes[plan.tool];
+            const result = tested?.result;
+            const asked = found[plan.tool];
             return (
               <div className="choice" key={plan.tool} style={{ gridTemplateColumns: "1fr" }}>
-                <div className="row spread">
-                  <div className="stack tight grow">
+                <div className="stack tight">
+                  <div className="row spread">
                     <span className="name">{TOOL_NAMES[plan.tool]}</span>
-                    {state?.running && (
-                      <span className="working" role="status">
-                        <span className="dot" />
-                        Waiting for the answer. This can take a minute.
-                      </span>
-                    )}
-                    {result?.answered && (
-                      <span className="status" role="status">
-                        <span className="dot ok" />
-                        <span>
-                          Answered
-                          {result.model ? ` with ${result.model}` : ""}. Used{" "}
-                          {usageText(result.usage)}.
-                        </span>
-                      </span>
-                    )}
-                    {result && !result.answered && (
-                      <div className="stack tight" role="status">
-                        <span className="status bad">
-                          <span className="dot bad" />
-                          <span>Did not answer. {result.message}</span>
-                        </span>
-                        <span className="soft small">{signInHint(info)}</span>
-                      </div>
-                    )}
-                    {!state && (
-                      <span className="soft small">Not tested yet</span>
-                    )}
+                    <div className="row">
+                      <button
+                        className="btn"
+                        disabled={asked?.asking}
+                        onClick={() => discover(plan.tool)}
+                      >
+                        Ask again
+                      </button>
+                      <button
+                        className="btn"
+                        disabled={tested?.running}
+                        onClick={() => probe(plan.tool)}
+                      >
+                        {result ? "Test again" : "Send test message"}
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    className="btn"
-                    disabled={state?.running}
-                    onClick={() => probe(plan.tool)}
-                  >
-                    {result ? "Test again" : "Send test message"}
-                  </button>
+
+                  {asked?.asking && !asked.result && (
+                    <span className="working" role="status">
+                      <span className="dot" />
+                      Asking {TOOL_NAMES[plan.tool]}
+                    </span>
+                  )}
+                  {asked?.result && (
+                    <Reported found={asked.result} hint={signInHint(info)} />
+                  )}
+
+                  {tested?.running && (
+                    <span className="working" role="status">
+                      <span className="dot" />
+                      Waiting for the answer to the test message. This can take
+                      a minute.
+                    </span>
+                  )}
+                  {result?.answered && (
+                    <span className="status" role="status">
+                      <span className="dot ok" />
+                      <span>
+                        Answered the test message
+                        {result.model ? ` with ${result.model}` : ""}. Used{" "}
+                        {usageText(result.usage)}.
+                      </span>
+                    </span>
+                  )}
+                  {result && !result.answered && (
+                    <div className="stack tight" role="status">
+                      <span className="status bad">
+                        <span className="dot bad" />
+                        <span>Did not answer the test message. {result.message}</span>
+                      </span>
+                      <span className="soft small">{signInHint(info)}</span>
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -206,18 +221,97 @@ export function DiscoverStep({ state, tools, probes, probe }: StepProps) {
       )}
 
       <p className="later">
-        This version confirms the sign-in and shows which model answers by
-        default. Finding each plan's full list of models and its limits
-        automatically is not built yet.
+        A test message is optional. It runs the tool once and uses a small
+        amount of your plan.
       </p>
     </>
   );
 }
 
+/** What one tool reported: sign-in, plan, limits, models. */
+function Reported({ found, hint }: { found: Discovery; hint: string }) {
+  if (found.problem && found.signed_in === null)
+    return (
+      <span className="status bad" role="status">
+        <span className="dot bad" />
+        <span>Could not ask the tool. {found.problem}</span>
+      </span>
+    );
+
+  const facts = [
+    found.plan ? `Plan: ${found.plan}.` : null,
+    found.credits !== null ? `${count(found.credits)} prepaid credits.` : null,
+  ].filter(Boolean);
+  const standard = found.models.find((m) => m.is_default);
+
+  return (
+    <div className="stack tight">
+      {found.signed_in === false ? (
+        <div className="stack tight" role="status">
+          <span className="status bad">
+            <span className="dot bad" />
+            <span>Not signed in.</span>
+          </span>
+          <span className="soft small">{hint}</span>
+        </div>
+      ) : (
+        <span className="status" role="status">
+          <span className={`dot ${found.signed_in ? "ok" : ""}`} />
+          <span>
+            {found.signed_in ? "Signed in." : "Sign-in not reported."}{" "}
+            {facts.join(" ")}
+          </span>
+        </span>
+      )}
+
+      {found.limits.length > 0 && (
+        <dl className="facts">
+          <dt>Limits</dt>
+          <dd>
+            {found.limits.map((limit) => (
+              <div key={limit.name}>{limitText(limit)}</div>
+            ))}
+          </dd>
+        </dl>
+      )}
+
+      {found.models.length > 0 && (
+        <dl className="facts">
+          <dt>Models</dt>
+          <dd>
+            <details>
+              <summary>
+                {plural(found.models.length, "model")}
+                {standard ? `, ${standard.name} by default` : ""}
+              </summary>
+              <ul className="models">
+                {found.models.map((m) => (
+                  <li key={m.id}>
+                    <strong>{m.name}</strong>
+                    {m.description ? ` ${m.description}` : ""}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </dd>
+        </dl>
+      )}
+
+      {found.not_reported.length > 0 && (
+        <span className="soft small">
+          {TOOL_NAMES[found.tool]} does not report: {found.not_reported.join("; ")}.
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** Step 3: which tool and model hold the product owner seat. */
-export function OwnerStep({ state, probes, change }: StepProps) {
+export function OwnerStep({ state, found, change }: StepProps) {
   const chosen = state.plans.filter((p) => p.enabled);
   const owner = state.product_owner;
+  const models = owner ? (found[owner.tool]?.result?.models ?? []) : [];
+  const picked = models.find((m) => m.id === owner?.model);
 
   return (
     <>
@@ -235,7 +329,7 @@ export function OwnerStep({ state, probes, change }: StepProps) {
       ) : (
         <div role="radiogroup" aria-label="Tool for the product owner">
           {chosen.map((plan) => {
-            const answered = probes[plan.tool]?.result;
+            const reported = found[plan.tool]?.result;
             return (
               <label className="choice" key={plan.tool} style={{ cursor: "pointer" }}>
                 <input
@@ -249,12 +343,16 @@ export function OwnerStep({ state, probes, change }: StepProps) {
                 <div className="stack tight">
                   <span className="name">{TOOL_NAMES[plan.tool]}</span>
                   <span className="soft small">
-                    {plan.plan_name ? `${plan.plan_name} plan. ` : ""}
-                    {answered?.answered && answered.model
-                      ? `Answers with ${answered.model} by default.`
-                      : answered?.answered
-                        ? "Answered the test. The tool did not report its model."
-                        : "Not tested yet."}
+                    {reported?.signed_in === false
+                      ? "Not signed in."
+                      : [
+                          reported?.plan ? `Plan: ${reported.plan}.` : null,
+                          reported && reported.models.length > 0
+                            ? `${plural(reported.models.length, "model")}.`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" ") || "Nothing reported yet."}
                   </span>
                 </div>
               </label>
@@ -263,13 +361,40 @@ export function OwnerStep({ state, probes, change }: StepProps) {
         </div>
       )}
 
-      {owner && (
-        <div className="field" style={{ maxWidth: 420 }}>
+      {owner && models.length > 0 && (
+        <div className="field" style={{ maxWidth: 480 }}>
+          <label htmlFor="owner-model">Model</label>
+          <select
+            id="owner-model"
+            className="input"
+            value={owner.model ?? ""}
+            onChange={(e) =>
+              change({
+                product_owner: { tool: owner.tool, model: e.target.value || null },
+              })
+            }
+          >
+            <option value="">The tool's own choice</option>
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+          <span className="hint">
+            {picked?.description ??
+              `These are the models ${TOOL_NAMES[owner.tool]} reports for your plan.`}
+          </span>
+        </div>
+      )}
+
+      {owner && models.length === 0 && (
+        <div className="field" style={{ maxWidth: 480 }}>
           <label htmlFor="owner-model">Model</label>
           <input
             id="owner-model"
             className="input"
-            placeholder="Leave empty to use the tool's default"
+            placeholder="Leave empty to use the tool's own choice"
             value={owner.model ?? ""}
             onChange={(e) =>
               change({
@@ -281,8 +406,8 @@ export function OwnerStep({ state, probes, change }: StepProps) {
             }
           />
           <span className="hint">
-            Use the name {TOOL_NAMES[owner.tool]} itself accepts for its model
-            option. Test the tool again after changing this.
+            {TOOL_NAMES[owner.tool]} does not list its models, so type the name
+            it accepts for its model option, or leave this empty.
           </span>
         </div>
       )}
@@ -296,7 +421,7 @@ export function OwnerStep({ state, probes, change }: StepProps) {
 }
 
 /** Step 4: how much of each subscription the organisation may use. */
-export function ReserveStep({ state, changePlan }: StepProps) {
+export function ReserveStep({ state, found, changePlan }: StepProps) {
   const chosen = state.plans.filter((p) => p.enabled);
 
   return (
@@ -312,30 +437,45 @@ export function ReserveStep({ state, changePlan }: StepProps) {
         <p>Choose at least one subscription in the first step.</p>
       ) : (
         <div>
-          {chosen.map((plan) => (
-            <div className="choice" key={plan.tool} style={{ gridTemplateColumns: "1fr" }}>
-              <div className="stack tight">
-                <span className="name">{TOOL_NAMES[plan.tool]}</span>
-                <div className="field">
-                  <label htmlFor={`share-${plan.tool}`}>
-                    AIOrg may use up to{" "}
-                    <span className="figure">{plan.share_percent}%</span>
-                  </label>
-                  <input
-                    id={`share-${plan.tool}`}
-                    type="range"
-                    min={10}
-                    max={100}
-                    step={5}
-                    value={plan.share_percent}
-                    onChange={(e) =>
-                      changePlan(plan.tool, {
-                        share_percent: Number(e.target.value),
-                      })
-                    }
-                  />
-                </div>
-                <div className="inline-fields">
+          {chosen.map((plan) => {
+            const reported = found[plan.tool]?.result;
+            return (
+              <div className="choice" key={plan.tool} style={{ gridTemplateColumns: "1fr" }}>
+                <div className="stack tight">
+                  <span className="name">{TOOL_NAMES[plan.tool]}</span>
+                  {reported && (reported.limits.length > 0 || reported.credits !== null) && (
+                    <span className="soft small">
+                      Right now:{" "}
+                      {[
+                        ...reported.limits.map(limitText),
+                        reported.credits !== null
+                          ? `${count(reported.credits)} prepaid credits`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join("; ")}
+                      .
+                    </span>
+                  )}
+                  <div className="field">
+                    <label htmlFor={`share-${plan.tool}`}>
+                      AIOrg may use up to{" "}
+                      <span className="figure">{plan.share_percent}%</span>
+                    </label>
+                    <input
+                      id={`share-${plan.tool}`}
+                      type="range"
+                      min={10}
+                      max={100}
+                      step={5}
+                      value={plan.share_percent}
+                      onChange={(e) =>
+                        changePlan(plan.tool, {
+                          share_percent: Number(e.target.value),
+                        })
+                      }
+                    />
+                  </div>
                   <label className="row" style={{ flexWrap: "nowrap" }}>
                     <input
                       type="checkbox"
@@ -346,38 +486,16 @@ export function ReserveStep({ state, changePlan }: StepProps) {
                     />
                     <span>Use this one more than the others</span>
                   </label>
-                  <div className="field">
-                    <label htmlFor={`credits-${plan.tool}`}>
-                      Prepaid credits to use
-                    </label>
-                    <input
-                      id={`credits-${plan.tool}`}
-                      className="input"
-                      type="number"
-                      min={0}
-                      placeholder="None"
-                      value={plan.credits ?? ""}
-                      onChange={(e) =>
-                        changePlan(plan.tool, {
-                          credits:
-                            e.target.value === ""
-                              ? null
-                              : Math.max(0, Math.floor(Number(e.target.value))),
-                        })
-                      }
-                    />
-                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
       <p className="later">
         This version saves these limits and records what each session uses.
-        Holding work back at the limit starts once AIOrg can measure what your
-        plan allows, which is not built yet.
+        Holding work back at the limit is not built yet.
       </p>
     </>
   );

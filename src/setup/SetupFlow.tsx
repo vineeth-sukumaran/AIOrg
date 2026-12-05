@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { api, errorText } from "../api";
 import type {
+  Discovery,
   PlanSetup,
   ProbeResult,
   SetupState,
@@ -17,11 +18,20 @@ export interface Probe {
   result: ProbeResult | null;
 }
 
+/** What a tool reported about itself, or that it is being asked now. */
+export interface Found {
+  asking: boolean;
+  result: Discovery | null;
+}
+
 /** What every setup step receives. */
 export interface StepProps {
   state: SetupState;
   tools: ToolInfo[] | null;
   probes: Partial<Record<ToolId, Probe>>;
+  found: Partial<Record<ToolId, Found>>;
+  /** Asks a tool about its plan, models and limits. */
+  discover: (tool: ToolId) => void;
   change: (patch: Partial<SetupState>) => void;
   changePlan: (tool: ToolId, patch: Partial<PlanSetup>) => void;
   detect: () => void;
@@ -36,7 +46,12 @@ const STEPS = [
 ] as const;
 
 /** Whether the customer has done what a step asks for. */
-function stepDone(index: number, s: SetupState, probes: StepProps["probes"]) {
+function stepDone(
+  index: number,
+  s: SetupState,
+  probes: StepProps["probes"],
+  found: StepProps["found"],
+) {
   const enabled = s.plans.filter((p) => p.enabled);
   switch (index) {
     case 0:
@@ -46,7 +61,11 @@ function stepDone(index: number, s: SetupState, probes: StepProps["probes"]) {
     case 1:
       return (
         enabled.length > 0 &&
-        enabled.every((p) => probes[p.tool]?.result?.answered)
+        enabled.every(
+          (p) =>
+            found[p.tool]?.result?.signed_in === true ||
+            probes[p.tool]?.result?.answered,
+        )
       );
     case 2:
       return (
@@ -69,6 +88,7 @@ export function SetupFlow(props: {
   const [step, setStep] = useState(0);
   const [tools, setTools] = useState<ToolInfo[] | null>(null);
   const [probes, setProbes] = useState<StepProps["probes"]>({});
+  const [found, setFound] = useState<StepProps["found"]>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -85,6 +105,47 @@ export function SetupFlow(props: {
   useEffect(() => {
     void detect();
   }, [detect]);
+
+  // Show what the tools reported last time straight away.
+  useEffect(() => {
+    void api()
+      .then((a) => a.discoveries())
+      .then((all) =>
+        setFound((f) => ({
+          ...Object.fromEntries(
+            all.map((d) => [d.tool, { asking: false, result: d }]),
+          ),
+          ...f,
+        })),
+      )
+      .catch(() => undefined);
+  }, []);
+
+  const discover = useCallback(async (tool: ToolId) => {
+    setFound((f) => ({ ...f, [tool]: { asking: true, result: f[tool]?.result ?? null } }));
+    try {
+      const result = await (await api()).discoverTool(tool);
+      setFound((f) => ({ ...f, [tool]: { asking: false, result } }));
+    } catch (e) {
+      setFound((f) => ({
+        ...f,
+        [tool]: {
+          asking: false,
+          result: {
+            tool,
+            at: 0,
+            signed_in: null,
+            plan: null,
+            credits: null,
+            models: [],
+            limits: [],
+            not_reported: [],
+            problem: errorText(e),
+          },
+        },
+      }));
+    }
+  }, []);
 
   const change = (patch: Partial<SetupState>) =>
     setState((s) => ({ ...s, ...patch }));
@@ -179,7 +240,9 @@ export function SetupFlow(props: {
                 onClick={() => void go(i)}
               >
                 <span>{s.name}</span>
-                {stepDone(i, state, probes) && <span className="done">Done</span>}
+                {stepDone(i, state, probes, found) && (
+                  <span className="done">Done</span>
+                )}
               </button>
             </li>
           ))}
@@ -192,6 +255,8 @@ export function SetupFlow(props: {
             state={state}
             tools={tools}
             probes={probes}
+            found={found}
+            discover={(tool) => void discover(tool)}
             change={change}
             changePlan={changePlan}
             detect={() => void detect()}

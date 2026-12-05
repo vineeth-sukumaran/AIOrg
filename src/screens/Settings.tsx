@@ -33,7 +33,7 @@ export function Settings(props: {
                 {chosen
                   .map(
                     (p) =>
-                      `${TOOL_NAMES[p.tool]}${p.plan_name ? ` ${p.plan_name}` : ""}, up to ${p.share_percent}%`,
+                      `${TOOL_NAMES[p.tool]}, up to ${p.share_percent}%`,
                   )
                   .join("; ") || "None"}
               </td>

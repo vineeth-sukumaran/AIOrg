@@ -581,6 +581,40 @@ input[type="range"] {
   margin-top: var(--s2);
 }
 
+/* A label with what was reported for it, set side by side. */
+.facts {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 0 var(--s3);
+  margin: 0;
+  font-size: 14px;
+}
+
+.facts dt {
+  color: var(--ink-soft);
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.facts summary {
+  cursor: pointer;
+}
+
+.models {
+  list-style: none;
+  margin: var(--s1) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+select.input {
+  appearance: auto;
+}
+
 /* A short numbered path through one task. */
 .guide {
   list-style: none;

@@ -1,4 +1,4 @@
-import type { ToolId, Usage } from "./api";
+import type { Limit, ToolId, Usage } from "./api";
 import { TOOL_NAMES } from "./api";
 
 /** 5200 becomes "5.2k", 1300000 becomes "1.3M". */
@@ -34,4 +34,19 @@ export function repoName(url: string | null): string {
   if (!url) return "Not set";
   const m = url.trim().match(/github\.com[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);
   return m ? `${m[1]}/${m[2]}` : url;
+}
+
+/** "Weekly: 92% left, starts again 12 Dec 2026, 23:59". */
+export function limitText(limit: Limit): string {
+  const left =
+    limit.remaining_percent === null
+      ? "amount left not reported"
+      : `${Math.round(limit.remaining_percent)}% left`;
+  const again = limit.resets_at ? `, starts again ${when(limit.resets_at)}` : "";
+  return `${limit.name}: ${left}${again}`;
+}
+
+/** 75000 becomes "75,000". */
+export function count(n: number): string {
+  return Math.round(n).toLocaleString();
 }

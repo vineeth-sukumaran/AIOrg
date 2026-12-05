@@ -38,7 +38,7 @@ nothing in this repository depends on it.
 | `budget` | A record of what each session used. |
 | `chat` | The conversation with the product owner. |
 | `rolecards` | The minimal starter role card. The real ones are not in this repository. |
-| `tools` | Finding vendor tools, and one connector per tool that can run sessions. |
+| `tools` | Finding vendor tools, and one connector per tool that runs sessions and asks the tool about its plan, models and limits. |
 | `github` | Guides the customer to the product's repository: builds the link to GitHub's own "new repository" page, reads the address they paste, and checks that Git can reach it. Creates nothing and handles no login. |
 | `store` | Saves each kind of data as one JSON file, replaced whole on every save. |
 | `engine` | The entry point that ties these together. |
@@ -88,6 +88,21 @@ Vendors often install their tool without adding it to the PATH, so
 extension of VS Code and similar editors, whichever was updated last. The
 setup screen says where each tool was found.
 
+## What the tools report
+
+Nothing about a plan is typed in or fixed in the app. `Connector::discover`
+asks the tool itself, without running a session:
+
+| Tool | Asked through | Reports |
+| --- | --- | --- |
+| Antigravity | `agy models`, `agy usage --json` | Models, and what is left of each limit with its reset time. |
+| Codex | `codex app-server` (the interface its own apps use) | Plan, limits, prepaid credits, models with descriptions. |
+| Claude Code | `claude auth status` | Sign-in and plan. It has no command for models or limits. |
+
+What a tool does not report is listed as not reported, never guessed. The
+answers of `codex app-server` and `claude auth status` include the account's
+e-mail address; the app does not read it.
+
 ## Data on the PC
 
 The engine keeps its data in the app's data folder (shown under Settings):
@@ -99,6 +114,7 @@ The engine keeps its data in the app's data folder (shown under Settings):
 | `backlog.json` | Change requests and work packages. |
 | `chat.json` | The product owner conversation. |
 | `usage.json` | What each session used. |
+| `discovery.json` | What each tool last reported about itself. |
 
 Agents work only in the workspace folder the customer chose. The product
 owner reads it but may not change it.

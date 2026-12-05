@@ -8,6 +8,7 @@ import type {
   Api,
   ChangeRequest,
   Chat,
+  Discovery,
   ProcessView,
   SeatView,
   SetupState,
@@ -64,8 +65,6 @@ let setup: SetupState = {
   plans: tools.map((t) => ({
     tool: t.id,
     enabled: ready && (t.id === "ClaudeCode" || t.id === "Codex"),
-    plan_name: ready ? (t.id === "ClaudeCode" ? "Max" : "Pro") : "",
-    credits: null,
     share_percent: 50,
     preferred: ready && t.id === "Codex",
   })),
@@ -107,6 +106,56 @@ const changes: ChangeRequest[] = ready
       },
     ]
   : [];
+
+/** What the sample tools "report" about themselves. */
+function sampleDiscovery(tool: ToolId): Discovery {
+  const base: Discovery = {
+    tool,
+    at: now(),
+    signed_in: true,
+    plan: null,
+    credits: null,
+    models: [],
+    limits: [],
+    not_reported: [],
+    problem: null,
+  };
+  if (tool === "ClaudeCode")
+    return {
+      ...base,
+      plan: "sample-plan",
+      not_reported: [
+        "its list of models (its help names short forms such as opus and sonnet)",
+        "how much of the plan is left",
+      ],
+    };
+  if (tool === "Codex")
+    return {
+      ...base,
+      plan: "sample-plan",
+      credits: 75000,
+      limits: [{ name: "Weekly", remaining_percent: 92, resets_at: now() + 5 * 86400 }],
+      models: [
+        {
+          id: "sample-fast",
+          name: "Sample Fast",
+          description: "Fast, go-to model for everyday work.",
+          is_default: true,
+        },
+        {
+          id: "sample-deep",
+          name: "Sample Deep",
+          description: "Most capable model for complex work.",
+          is_default: false,
+        },
+      ],
+    };
+  return { ...base, signed_in: null, problem: "Antigravity is not installed on this PC" };
+}
+
+const discovered: Partial<Record<ToolId, Discovery>> = ready
+  ? { ClaudeCode: sampleDiscovery("ClaudeCode"), Codex: sampleDiscovery("Codex") }
+  : {};
 
 const sessions: Record<ToolId, number> = {
   ClaudeCode: ready ? 1 : 0,
@@ -189,7 +238,7 @@ function snapshot(): Snapshot {
       .map((p) => ({
         tool: p.tool,
         name: tools.find((t) => t.id === p.tool)?.name ?? p.tool,
-        plan_name: p.plan_name,
+        discovery: discovered[p.tool] ?? null,
         share_percent: p.share_percent,
         preferred: p.preferred,
         sessions: sessions[p.tool],
@@ -270,6 +319,12 @@ export const preview: Api = {
       usage: { input_tokens: 5200, output_tokens: 4, cached_input_tokens: 4100 },
     };
   },
+  discoverTool: async (tool) => {
+    await wait(600);
+    discovered[tool] = sampleDiscovery(tool);
+    return structuredClone(discovered[tool]);
+  },
+  discoveries: async () => Object.values(discovered).map((d) => structuredClone(d)),
   snapshot: async () => snapshot(),
   chatHistory: async () => structuredClone(chat),
   chatSend: async (message) => {
