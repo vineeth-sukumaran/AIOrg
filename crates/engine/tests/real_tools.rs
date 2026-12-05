@@ -34,6 +34,35 @@ fn probe(tool: ToolId) {
     assert!(result.usage.output_tokens > 0, "the tool reported no usage");
 }
 
+/// Asks each installed tool about itself. Uses none of your plans.
+#[test]
+#[ignore = "asks the tools on this PC about your accounts"]
+fn real_tools_report_about_themselves() {
+    for tool in ToolId::ALL {
+        if !detect(tool).installed {
+            println!("{tool:?}: not installed");
+            continue;
+        }
+        let found = connector(tool).unwrap().discover();
+        println!(
+            "{tool:?}: signed_in={:?} plan={:?} credits={:?} models={} limits={:?} not_reported={:?} problem={:?}",
+            found.signed_in,
+            found.plan,
+            found.credits,
+            found.models.len(),
+            found.limits,
+            found.not_reported,
+            found.problem
+        );
+        for model in found.models.iter().take(4) {
+            println!(
+                "    {} | {} | default={}",
+                model.id, model.name, model.is_default
+            );
+        }
+    }
+}
+
 #[test]
 #[ignore = "uses your Claude subscription"]
 fn real_claude_code_answers() {

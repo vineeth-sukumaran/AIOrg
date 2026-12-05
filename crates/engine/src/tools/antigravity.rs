@@ -14,8 +14,10 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+use super::discovery::parse_utc;
 use super::{
-    Connector, SessionRequest, SessionResult, ToolId, Usage, failure_detail, locate, process,
+    Connector, Discovery, Limit, ModelInfo, SessionRequest, SessionResult, ToolId, Usage,
+    failure_detail, locate, process, report,
 };
 use crate::error::{EngineError, Result};
 
@@ -63,6 +65,80 @@ impl Connector for Antigravity {
             }),
         }
     }
+
+    /// `agy models` lists the models and `agy usage` the limits.
+    fn discover(&self) -> Discovery {
+        let mut found = Discovery::new(ToolId::Antigravity);
+        found.not_reported.push("the name of your plan".to_string());
+
+        match report(&self.program, &["models"]) {
+            Some(out) if out.success() => {
+                found.models = parse_models(&out.stdout);
+                found.signed_in = Some(!found.models.is_empty());
+            }
+            Some(out) => found.problem = Some(failure_detail(&out)),
+            None => found.problem = Some("agy did not answer".to_string()),
+        }
+        match report(&self.program, &["usage", "--json"]) {
+            Some(out) if out.success() => found.limits = parse_usage(&out.stdout),
+            Some(out) if found.problem.is_none() => found.problem = Some(failure_detail(&out)),
+            _ => {}
+        }
+        if found.limits.is_empty() {
+            found
+                .not_reported
+                .push("how much of the plan is left".to_string());
+        }
+        found
+    }
+}
+
+/// Reads what `agy models` prints: one model per line, the name the tool
+/// accepts, a tab, then the name it shows. Other lines are notices.
+pub(crate) fn parse_models(stdout: &str) -> Vec<ModelInfo> {
+    stdout
+        .lines()
+        .filter_map(|line| {
+            let (id, name) = line.split_once('\t')?;
+            let (id, name) = (id.trim(), name.trim());
+            (!id.is_empty() && !id.contains(' ')).then(|| ModelInfo {
+                id: id.to_string(),
+                name: if name.is_empty() { id } else { name }.to_string(),
+                description: None,
+                is_default: false,
+            })
+        })
+        .collect()
+}
+
+/// Reads what `agy usage --json` prints: an envelope whose `response` holds
+/// one limit per line as group, limit, percent left and reset time,
+/// separated by tabs.
+pub(crate) fn parse_usage(stdout: &str) -> Vec<Limit> {
+    let table = serde_json::from_str::<Value>(stdout.trim())
+        .ok()
+        .and_then(|envelope| text_field(&envelope, "response"))
+        // Without `--json` the same table is printed as it is.
+        .unwrap_or_else(|| stdout.to_string());
+
+    table
+        .lines()
+        .filter_map(|line| {
+            let mut cells = line.split('\t').map(str::trim);
+            let (group, limit, left) = (cells.next()?, cells.next()?, cells.next()?);
+            let percent = left.strip_suffix('%')?.parse::<f64>().ok()?;
+            let window = limit
+                .trim_end_matches("Remaining")
+                .trim()
+                .trim_end_matches("Limit")
+                .trim();
+            Some(Limit {
+                name: format!("{group}: {}", window.to_lowercase()),
+                remaining_percent: Some(percent.clamp(0.0, 100.0)),
+                resets_at: cells.next().and_then(parse_utc),
+            })
+        })
+        .collect()
 }
 
 /// The command-line arguments for one session.
@@ -261,6 +337,35 @@ mod tests {
 
         let bare = r#"{"event":"result","result":{"status":"CANCELED"}}"#;
         assert!(parse(bare).unwrap_err().to_string().contains("CANCELED"));
+    }
+
+    #[test]
+    fn reads_the_model_list() {
+        // As `agy models` 1.5 prints it.
+        let listed = "Fetching available models...\ngemini-example-high\tGemini Example (High)\ngemini-example-low\tGemini Example (Low)\n";
+        let models = parse_models(listed);
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0].id, "gemini-example-high");
+        assert_eq!(models[0].name, "Gemini Example (High)");
+        assert!(parse_models("authentication required").is_empty());
+    }
+
+    #[test]
+    fn reads_the_limits() {
+        // As `agy usage --json` 1.5 prints it.
+        let json = r#"{"conversation_id":"","status":"SUCCESS","response":"Gemini Models\tWeekly Limit Remaining\t92%\t2026-12-12T18:59:01Z\nGemini Models\tFive Hour Limit Remaining\t100%\t2026-12-05T23:59:01Z\nClaude and GPT models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z\n"}"#;
+        let limits = parse_usage(json);
+        assert_eq!(limits.len(), 3);
+        assert_eq!(limits[0].name, "Gemini Models: weekly");
+        assert_eq!(limits[0].remaining_percent, Some(92.0));
+        assert_eq!(limits[0].resets_at, Some(1_797_101_941));
+        assert_eq!(limits[1].name, "Gemini Models: five hour");
+        assert_eq!(limits[2].resets_at, None, "1970 means no reset time");
+
+        // The plain table reads the same.
+        let plain = "Gemini Models\tWeekly Limit Remaining\t50%\t2026-12-12T18:59:01Z\n";
+        assert_eq!(parse_usage(plain)[0].remaining_percent, Some(50.0));
+        assert!(parse_usage("not signed in").is_empty());
     }
 
     #[test]

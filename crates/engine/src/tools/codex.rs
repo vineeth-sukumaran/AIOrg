@@ -9,10 +9,14 @@
 
 use std::path::PathBuf;
 
+use std::time::Duration;
+
 use serde_json::Value;
 
+use super::discovery::window_name;
 use super::{
-    Connector, SessionRequest, SessionResult, ToolId, Usage, failure_detail, locate, process,
+    Connector, Discovery, Limit, ModelInfo, SessionRequest, SessionResult, ToolId, Usage,
+    failure_detail, locate, process,
 };
 use crate::error::{EngineError, Result};
 
@@ -63,6 +67,143 @@ impl Connector for Codex {
             }),
         }
     }
+
+    /// Asks `codex app-server`, the interface Codex's own apps use, about
+    /// the account, its limits and its models.
+    fn discover(&self) -> Discovery {
+        let all_answered = |so_far: &str| answers(so_far).iter().all(Option::is_some);
+        match process::exchange(
+            &self.program,
+            &["app-server".to_string()],
+            None,
+            DISCOVERY_REQUESTS,
+            all_answered,
+            Duration::from_secs(40),
+        ) {
+            Ok(stdout) => parse_discovery(&stdout),
+            Err(e) => Discovery::failed(ToolId::Codex, format!("Codex could not be started: {e}")),
+        }
+    }
+}
+
+/// What is sent to `codex app-server` to ask about the account, its limits
+/// and its models. One JSON message per line.
+const DISCOVERY_REQUESTS: &str = concat!(
+    r#"{"method":"initialize","id":0,"params":{"clientInfo":{"name":"aiorg","title":"AIOrg","version":"0.1.0"}}}"#,
+    "\n",
+    r#"{"method":"initialized"}"#,
+    "\n",
+    r#"{"method":"account/read","id":1,"params":{"refreshToken":false}}"#,
+    "\n",
+    r#"{"method":"account/rateLimits/read","id":2}"#,
+    "\n",
+    r#"{"method":"model/list","id":3,"params":{}}"#,
+    "\n",
+);
+
+/// The answers to the three questions in `DISCOVERY_REQUESTS`, by number.
+fn answers(stdout: &str) -> [Option<Value>; 3] {
+    let mut found = [None, None, None];
+    for line in stdout.lines() {
+        let Ok(message) = serde_json::from_str::<Value>(line.trim()) else {
+            continue;
+        };
+        if let Some(n @ 1..=3) = message.get("id").and_then(Value::as_u64) {
+            found[n as usize - 1] = Some(message);
+        }
+    }
+    found
+}
+
+/// Reads the answers of `codex app-server` into what the app shows. The
+/// account's e-mail address and ids are in the answers and are left there.
+pub(crate) fn parse_discovery(stdout: &str) -> Discovery {
+    let mut found = Discovery::new(ToolId::Codex);
+    let [account, limits, models] = answers(stdout);
+    let result = |m: &Option<Value>| m.as_ref().and_then(|m| m.get("result")).cloned();
+    let refused = |m: &Option<Value>| {
+        m.as_ref()
+            .and_then(|m| m.get("error"))
+            .and_then(|e| e.get("message"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    };
+
+    match result(&account) {
+        Some(r) => {
+            let signed_in = r.get("account").is_some_and(|a| !a.is_null());
+            found.signed_in = Some(signed_in);
+            found.plan = r
+                .get("account")
+                .and_then(|a| a.get("planType"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+        }
+        None => found.problem = refused(&account),
+    }
+
+    if let Some(r) = result(&limits) {
+        let rate = r.get("rateLimits");
+        for window in ["primary", "secondary"] {
+            let Some(w) = rate.and_then(|x| x.get(window)).filter(|w| !w.is_null()) else {
+                continue;
+            };
+            let used = w.get("usedPercent").and_then(Value::as_f64);
+            found.limits.push(Limit {
+                name: w
+                    .get("windowDurationMins")
+                    .and_then(Value::as_u64)
+                    .map(window_name)
+                    .unwrap_or_else(|| "Limit".to_string()),
+                remaining_percent: used.map(|u| (100.0 - u).clamp(0.0, 100.0)),
+                resets_at: w.get("resetsAt").and_then(Value::as_u64),
+            });
+        }
+        let credits = rate.and_then(|x| x.get("credits"));
+        if credits
+            .and_then(|c| c.get("hasCredits"))
+            .and_then(Value::as_bool)
+            == Some(true)
+        {
+            found.credits = credits
+                .and_then(|c| c.get("balance"))
+                .and_then(|b| b.as_str().and_then(|s| s.parse().ok()).or(b.as_f64()));
+        }
+    }
+    if found.limits.is_empty() {
+        found
+            .not_reported
+            .push("how much of the plan is left".to_string());
+    }
+
+    if let Some(list) = result(&models)
+        .as_ref()
+        .and_then(|r| r.get("data"))
+        .and_then(Value::as_array)
+    {
+        found.models = list
+            .iter()
+            .filter(|m| m.get("hidden").and_then(Value::as_bool) != Some(true))
+            .filter_map(|m| {
+                let id = m.get("id").and_then(Value::as_str)?;
+                let text = |key: &str| m.get(key).and_then(Value::as_str).map(str::to_string);
+                Some(ModelInfo {
+                    id: id.to_string(),
+                    name: text("displayName").unwrap_or_else(|| id.to_string()),
+                    description: text("description"),
+                    is_default: m.get("isDefault").and_then(Value::as_bool) == Some(true),
+                })
+            })
+            .collect();
+    }
+    if found.models.is_empty() {
+        found.not_reported.push("its list of models".to_string());
+    }
+
+    if account.is_none() && limits.is_none() && models.is_none() {
+        found.problem = Some("Codex did not answer questions about the account".to_string());
+    }
+    found
 }
 
 /// The command-line arguments for one session. Without a prompt argument,
@@ -292,6 +433,60 @@ mod tests {
         let r = parse(stream).unwrap();
         assert_eq!(r.text, "READY");
         assert_eq!(r.usage.input_tokens, 22972);
+    }
+
+    // As `codex app-server` 0.167 answers, shortened. The e-mail address
+    // and ids in the real answers are not read.
+    const APP_SERVER: &str = r#"{"id":0,"result":{"userAgent":"aiorg/0.167.0","platformOs":"windows"}}
+{"method":"configWarning","params":{"summary":"ignored setting"}}
+{"id":3,"result":{"data":[{"id":"gpt-example-fast","displayName":"GPT Example Fast","description":"Fast, go-to model.","hidden":false,"isDefault":true},{"id":"gpt-example-deep","displayName":"GPT Example Deep","description":"Most capable.","hidden":false,"isDefault":false},{"id":"internal-review","displayName":"Internal","hidden":true,"isDefault":false}]}}
+{"id":1,"result":{"account":{"type":"chatgpt","email":"someone@example.com","planType":"prolite"},"requiresOpenaiAuth":true}}
+{"id":2,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":8,"windowDurationMins":10080,"resetsAt":1797070192},"secondary":null,"credits":{"hasCredits":true,"unlimited":false,"balance":"75000.0000000000"},"planType":"prolite"}}}"#;
+
+    #[test]
+    fn reads_plan_limits_credits_and_models_from_the_app_server() {
+        let d = parse_discovery(APP_SERVER);
+        assert_eq!(d.signed_in, Some(true));
+        assert_eq!(d.plan.as_deref(), Some("prolite"));
+        assert_eq!(d.credits, Some(75000.0));
+        assert_eq!(d.limits.len(), 1);
+        assert_eq!(d.limits[0].name, "Weekly");
+        assert_eq!(d.limits[0].remaining_percent, Some(92.0));
+        assert_eq!(d.limits[0].resets_at, Some(1797070192));
+        assert_eq!(d.models.len(), 2, "hidden models are left out");
+        assert!(d.models[0].is_default);
+        assert_eq!(d.models[1].name, "GPT Example Deep");
+        assert!(d.not_reported.is_empty());
+        assert!(d.problem.is_none());
+        let saved = serde_json::to_string(&d).unwrap();
+        assert!(
+            !saved.contains("someone@example.com"),
+            "the address is not kept"
+        );
+    }
+
+    #[test]
+    fn a_signed_out_or_silent_codex_is_reported_as_such() {
+        let signed_out = r#"{"id":1,"result":{"account":null,"requiresOpenaiAuth":true}}
+{"id":2,"error":{"code":-32600,"message":"authentication required"}}
+{"id":3,"result":{"data":[]}}"#;
+        let d = parse_discovery(signed_out);
+        assert_eq!(d.signed_in, Some(false));
+        assert!(d.limits.is_empty());
+        assert_eq!(d.not_reported.len(), 2);
+
+        let silent = parse_discovery("");
+        assert!(silent.problem.is_some());
+        assert_eq!(silent.signed_in, None);
+    }
+
+    #[test]
+    fn the_questions_are_one_json_message_per_line() {
+        let lines: Vec<&str> = DISCOVERY_REQUESTS.lines().collect();
+        assert_eq!(lines.len(), 5);
+        for line in lines {
+            serde_json::from_str::<Value>(line).unwrap();
+        }
     }
 
     #[test]

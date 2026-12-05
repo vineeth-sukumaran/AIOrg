@@ -9,15 +9,13 @@ use serde::{Deserialize, Serialize};
 use crate::github;
 use crate::tools::ToolId;
 
-/// One AI subscription, reached through its vendor's tool.
+/// One AI subscription, reached through its vendor's tool. The plan's
+/// name, models and limits are not kept here: the tool reports them
+/// (see `tools::discovery`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlanSetup {
     pub tool: ToolId,
     pub enabled: bool,
-    /// The plan as the customer names it, for example "Max 20x".
-    pub plan_name: String,
-    /// Prepaid credits the customer wants used, if any.
-    pub credits: Option<u64>,
     /// The share of this subscription the organisation may use, 1 to 100.
     /// The rest is reserved for the customer's own work.
     pub share_percent: u8,
@@ -30,8 +28,6 @@ impl PlanSetup {
         PlanSetup {
             tool,
             enabled: false,
-            plan_name: String::new(),
-            credits: None,
             share_percent: 50,
             preferred: false,
         }
@@ -152,7 +148,6 @@ mod tests {
         for p in &mut s.plans {
             if p.tool == ToolId::ClaudeCode {
                 p.enabled = true;
-                p.plan_name = "Max".into();
                 p.share_percent = 60;
             }
         }

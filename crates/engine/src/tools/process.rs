@@ -92,6 +92,59 @@ pub fn run(
     }))
 }
 
+/// Starts `program`, sends it `input`, and keeps its input open while it
+/// answers. Returns what it printed once `done` says the answer is
+/// complete, the program ends, or `timeout` passes; the program is then
+/// stopped.
+///
+/// This is for programs that serve requests over standard input and
+/// output and would stop, mid-answer, if their input were closed.
+pub fn exchange(
+    program: &Path,
+    args: &[String],
+    workdir: Option<&Path>,
+    input: &str,
+    done: impl Fn(&str) -> bool,
+    timeout: Duration,
+) -> std::io::Result<String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(dir) = workdir {
+        cmd.current_dir(dir);
+    }
+    prepare(&mut cmd);
+
+    let mut child = cmd.spawn()?;
+    // Held open until the answer is complete.
+    let mut stdin = child.stdin.take();
+    if let Some(pipe) = stdin.as_mut() {
+        let _ = pipe.write_all(input.as_bytes());
+        let _ = pipe.flush();
+    }
+    let stdout = child.stdout.take().map(Capture::start);
+    // Read and discard, so a full pipe cannot block the program.
+    let _stderr = child.stderr.take().map(Capture::start);
+
+    let started = Instant::now();
+    loop {
+        let so_far = stdout.as_ref().map(Capture::snapshot).unwrap_or_default();
+        if done(&so_far) || started.elapsed() >= timeout || child.try_wait()?.is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+
+    drop(stdin);
+    stop_tree(&mut child);
+    let _ = child.wait();
+    Ok(stdout
+        .map(|c| c.finish(Instant::now() + Duration::from_millis(200)))
+        .unwrap_or_default())
+}
+
 /// Collects a program's output on a background thread, so what was read so
 /// far is available even if the output never closes.
 struct Capture {
@@ -118,6 +171,12 @@ impl Capture {
             done_in.store(true, Ordering::SeqCst);
         });
         Capture { bytes, done }
+    }
+
+    /// What has been read so far.
+    fn snapshot(&self) -> String {
+        let bytes = self.bytes.lock().unwrap_or_else(|e| e.into_inner());
+        String::from_utf8_lossy(&bytes).into_owned()
     }
 
     /// Waits until the output is complete or `deadline` passes, then
@@ -260,6 +319,40 @@ mod tests {
         )
         .unwrap();
         assert!(out.is_none());
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn an_exchange_keeps_the_input_open_until_the_answer_is_complete() {
+        let started = Instant::now();
+        // Answers each line after a short pause, as a server would.
+        let out = exchange(
+            &sh(),
+            &args("while read line; do sleep 0.2; echo \"got $line\"; done"),
+            None,
+            "one\ntwo\n",
+            |so_far| so_far.contains("got two"),
+            Duration::from_secs(20),
+        )
+        .unwrap();
+        assert!(out.contains("got one"));
+        assert!(out.contains("got two"));
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn an_exchange_gives_up_when_time_is_up() {
+        let started = Instant::now();
+        let out = exchange(
+            &sh(),
+            &args("echo hello; sleep 30"),
+            None,
+            "",
+            |so_far| so_far.contains("never"),
+            Duration::from_millis(300),
+        )
+        .unwrap();
+        assert_eq!(out.trim(), "hello");
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 

@@ -7,7 +7,7 @@ use aiorg_engine::chat::{Chat, ChatTurn};
 use aiorg_engine::engine::{ProbeResult, SetupView, Snapshot};
 use aiorg_engine::github::{GitInfo, NewRepositoryLink, RepositoryCheck};
 use aiorg_engine::setup::SetupState;
-use aiorg_engine::tools::{ToolId, ToolInfo};
+use aiorg_engine::tools::{Discovery, ToolId, ToolInfo};
 use aiorg_engine::work::{ChangeRequest, Urgency};
 use aiorg_engine::{Engine, EngineError};
 use serde::Serialize;
@@ -105,6 +105,18 @@ async fn probe_tool(
 }
 
 #[tauri::command]
+async fn discover_tool(engine: State<'_, Shared>, tool: ToolId) -> CommandResult<Discovery> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.discover(tool)).await
+}
+
+#[tauri::command]
+async fn discoveries(engine: State<'_, Shared>) -> CommandResult<Vec<Discovery>> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.discoveries()).await
+}
+
+#[tauri::command]
 async fn snapshot(engine: State<'_, Shared>) -> CommandResult<Snapshot> {
     let engine = engine.inner().clone();
     off_thread(move || engine.snapshot()).await
@@ -153,6 +165,8 @@ pub fn run() {
             new_repository_link,
             check_repository,
             probe_tool,
+            discover_tool,
+            discoveries,
             snapshot,
             chat_history,
             chat_send,

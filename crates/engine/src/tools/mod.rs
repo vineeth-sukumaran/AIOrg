@@ -7,6 +7,7 @@
 pub mod antigravity;
 pub mod claude;
 pub mod codex;
+pub mod discovery;
 pub mod process;
 
 use std::path::{Path, PathBuf};
@@ -15,6 +16,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{EngineError, Result};
+
+pub use discovery::{Discovery, Limit, ModelInfo};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ToolId {
@@ -319,6 +322,17 @@ pub struct SessionResult {
 pub trait Connector: Send + Sync {
     fn tool(&self) -> ToolId;
     fn run(&self, request: &SessionRequest) -> Result<SessionResult>;
+    /// Asks the tool about itself: sign-in, plan, models and limits. This
+    /// runs no session and uses none of the customer's plan.
+    fn discover(&self) -> Discovery;
+}
+
+/// Runs one of a tool's own reporting commands, with a short time limit.
+pub(crate) fn report(program: &Path, args: &[&str]) -> Option<process::Output> {
+    let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    process::run(program, &args, None, &[], None, Duration::from_secs(45))
+        .ok()
+        .flatten()
 }
 
 /// The connector for a tool installed on this PC.

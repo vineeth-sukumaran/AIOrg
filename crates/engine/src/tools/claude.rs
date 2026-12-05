@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{
-    Connector, SessionRequest, SessionResult, ToolId, Usage, failure_detail, locate, process,
+    Connector, Discovery, SessionRequest, SessionResult, ToolId, Usage, failure_detail, locate,
+    process, report,
 };
 use crate::error::{EngineError, Result};
 use crate::ids;
@@ -79,6 +80,43 @@ impl Connector for ClaudeCode {
             }),
         }
     }
+
+    /// `claude auth status` reports the sign-in. It ends with a failing
+    /// exit code when signed out, and still prints its answer.
+    fn discover(&self) -> Discovery {
+        match report(&self.program, &["auth", "status"]) {
+            Some(out) => parse_auth_status(&out.stdout),
+            None => Discovery::failed(ToolId::ClaudeCode, "Claude Code did not answer".to_string()),
+        }
+    }
+}
+
+/// Reads what `claude auth status` prints: a JSON object saying whether
+/// the tool is signed in and, when it is, with which kind of plan.
+pub(crate) fn parse_auth_status(stdout: &str) -> Discovery {
+    let mut found = Discovery::new(ToolId::ClaudeCode);
+    // Claude Code has no command that lists its models or its limits.
+    found.not_reported = vec![
+        "its list of models (its help names short forms such as opus and sonnet)".to_string(),
+        "how much of the plan is left".to_string(),
+    ];
+    match serde_json::from_str::<Value>(stdout.trim()) {
+        Ok(status) => {
+            found.signed_in = status.get("loggedIn").and_then(Value::as_bool);
+            found.plan = status
+                .get("subscriptionType")
+                .and_then(Value::as_str)
+                .filter(|p| !p.is_empty())
+                .map(str::to_string);
+            if found.signed_in.is_none() {
+                found.problem = Some("Claude Code did not say whether it is signed in".to_string());
+            }
+        }
+        Err(_) => {
+            found.problem = Some("Claude Code did not report its sign-in status".to_string());
+        }
+    }
+    found
 }
 
 /// The command-line arguments for one session.
@@ -259,6 +297,30 @@ mod tests {
             r#"{"type":"result","is_error":true,"result":"Not signed in. Run claude to sign in."}"#;
         let err = parse(failed).unwrap_err().to_string();
         assert!(err.contains("Not signed in"), "{err}");
+    }
+
+    #[test]
+    fn reads_the_sign_in_status() {
+        // As `claude auth status` 2.1 prints it when signed out.
+        let signed_out =
+            r#"{ "loggedIn": false, "authMethod": "none", "apiProvider": "firstParty" }"#;
+        let d = parse_auth_status(signed_out);
+        assert_eq!(d.signed_in, Some(false));
+        assert_eq!(d.plan, None);
+        assert_eq!(d.not_reported.len(), 2);
+        assert!(d.problem.is_none());
+
+        let signed_in = r#"{ "loggedIn": true, "authMethod": "claude.ai", "email": "someone@example.com", "subscriptionType": "max" }"#;
+        let d = parse_auth_status(signed_in);
+        assert_eq!(d.signed_in, Some(true));
+        assert_eq!(d.plan.as_deref(), Some("max"));
+        assert!(
+            !serde_json::to_string(&d)
+                .unwrap()
+                .contains("someone@example.com")
+        );
+
+        assert!(parse_auth_status("unknown command").problem.is_some());
     }
 
     #[test]

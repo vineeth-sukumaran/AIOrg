@@ -15,7 +15,7 @@ use crate::rolecards;
 use crate::seat::{Org, Role, Seat, SeatState};
 use crate::setup::SetupState;
 use crate::store::Store;
-use crate::tools::{self, Connector, SessionRequest, ToolId, ToolInfo, Usage};
+use crate::tools::{self, Connector, Discovery, SessionRequest, ToolId, ToolInfo, Usage};
 use crate::work::{Backlog, ChangeRequest, Urgency, WorkStatus};
 
 const SETUP: &str = "setup";
@@ -23,6 +23,7 @@ const ORG: &str = "org";
 const BACKLOG: &str = "backlog";
 const CHAT: &str = "chat";
 const USAGE: &str = "usage";
+const DISCOVERY: &str = "discovery";
 
 /// How many earlier turns travel with each product owner session.
 const CHAT_CONTEXT_TURNS: usize = 30;
@@ -101,11 +102,12 @@ pub struct WorkCounts {
 pub struct ToolUsageView {
     pub tool: ToolId,
     pub name: String,
-    pub plan_name: String,
     pub share_percent: u8,
     pub preferred: bool,
     pub sessions: u64,
     pub usage: Usage,
+    /// What the tool last reported about itself: plan, models, limits.
+    pub discovery: Option<Discovery>,
 }
 
 /// Everything the dashboard shows, in one read.
@@ -216,6 +218,28 @@ impl Engine {
 
     pub fn check_repository(&self, address: &str) -> RepositoryCheck {
         github::check_repository(address)
+    }
+
+    /// Asks a tool about itself: sign-in, plan, models and limits. Runs no
+    /// session and uses none of the customer's plan. The answer is kept so
+    /// the other screens can show it.
+    pub fn discover(&self, tool: ToolId) -> Result<Discovery> {
+        let found = match (self.connectors)(tool) {
+            Ok(connector) => connector.discover(),
+            Err(e @ EngineError::ToolMissing { .. }) => Discovery::failed(tool, e.to_string()),
+            Err(e) => return Err(e),
+        };
+        let _guard = self.lock();
+        let mut all: Vec<Discovery> = self.store.load(DISCOVERY)?;
+        all.retain(|d| d.tool != tool);
+        all.push(found.clone());
+        self.store.save(DISCOVERY, &all)?;
+        Ok(found)
+    }
+
+    /// What each tool last reported about itself.
+    pub fn discoveries(&self) -> Result<Vec<Discovery>> {
+        self.store.load(DISCOVERY)
     }
 
     /// Sends one short test message through a tool, to confirm it answers
@@ -358,6 +382,7 @@ impl Engine {
         let org: Org = self.store.load(ORG)?;
         let backlog: Backlog = self.store.load(BACKLOG)?;
         let ledger: UsageLedger = self.store.load(USAGE)?;
+        let discoveries: Vec<Discovery> = self.store.load(DISCOVERY)?;
 
         let seats = org.seats.iter().map(seat_view).collect();
 
@@ -399,11 +424,11 @@ impl Engine {
                 ToolUsageView {
                     tool: plan.tool,
                     name: plan.tool.name().to_string(),
-                    plan_name: plan.plan_name.clone(),
                     share_percent: plan.share_percent,
                     preferred: plan.preferred,
                     sessions: totals.sessions,
                     usage: totals.usage,
+                    discovery: discoveries.iter().find(|d| d.tool == plan.tool).cloned(),
                 }
             })
             .collect();
@@ -468,6 +493,19 @@ mod tests {
     impl Connector for Fake {
         fn tool(&self) -> ToolId {
             self.tool
+        }
+
+        fn discover(&self) -> Discovery {
+            Discovery {
+                signed_in: Some(self.fail_with.is_none()),
+                plan: Some("fake plan".into()),
+                limits: vec![crate::tools::Limit {
+                    name: "Weekly".into(),
+                    remaining_percent: Some(92.0),
+                    resets_at: Some(1_797_070_192),
+                }],
+                ..Discovery::new(self.tool)
+            }
         }
 
         fn run(&self, request: &SessionRequest) -> Result<SessionResult> {
@@ -640,6 +678,26 @@ mod tests {
         let probe = f.engine.probe(ToolId::Codex, None).unwrap();
         assert!(!probe.answered);
         assert!(probe.message.contains("Not signed in"));
+    }
+
+    #[test]
+    fn what_a_tool_reports_is_kept_and_shown_with_its_usage() {
+        let f = fixture(None);
+        complete_setup(&f);
+        let first = f.engine.discover(ToolId::ClaudeCode).unwrap();
+        assert_eq!(first.signed_in, Some(true));
+        // Asking again replaces the earlier answer.
+        f.engine.discover(ToolId::ClaudeCode).unwrap();
+        assert_eq!(f.engine.discoveries().unwrap().len(), 1);
+
+        let snap = f.engine.snapshot().unwrap();
+        let reported = snap.usage[0].discovery.as_ref().unwrap();
+        assert_eq!(reported.plan.as_deref(), Some("fake plan"));
+        assert_eq!(reported.limits[0].remaining_percent, Some(92.0));
+        assert!(
+            f.seen.lock().unwrap().is_empty(),
+            "discovery runs no session"
+        );
     }
 
     #[test]
