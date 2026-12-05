@@ -166,16 +166,30 @@ pub(crate) fn find_in_known_places(id: ToolId, home: &Path) -> Option<Located> {
                 ),
             ])
         }
-        ToolId::Codex => codex_in_editor_extension(home),
+        ToolId::Codex => newest_codex(home),
     }
 }
 
-/// The ChatGPT extension keeps the Codex program at
-/// `<editor>/extensions/openai.chatgpt-<version>/bin/<platform>/codex`.
-/// Returns the most recently installed one.
-fn codex_in_editor_extension(home: &Path) -> Option<Located> {
+/// Codex without a command-line install: the copies its apps keep.
+///
+/// - The ChatGPT editor extension keeps one at
+///   `<editor>/extensions/openai.chatgpt-<version>/bin/<platform>/codex`.
+/// - The Codex app keeps one under `~/.codex/plugins/.plugin-appserver`.
+///
+/// These copies update on their own schedules, and an old Codex can be
+/// refused newer models, so the most recently updated copy is used.
+fn newest_codex(home: &Path) -> Option<Located> {
     let codex = program_file("codex");
-    let mut newest: Option<(std::time::SystemTime, Located)> = None;
+    let mut copies: Vec<Located> = Vec::new();
+
+    copies.push(Located {
+        path: home
+            .join(".codex")
+            .join("plugins")
+            .join(".plugin-appserver")
+            .join(&codex),
+        found_in: Some("installed with the Codex app".to_string()),
+    });
 
     for (folder, editor) in EDITORS {
         let Ok(extensions) = std::fs::read_dir(home.join(folder).join("extensions")) else {
@@ -193,27 +207,23 @@ fn codex_in_editor_extension(home: &Path) -> Option<Located> {
                 continue;
             };
             for platform in platforms.flatten() {
-                let path = platform.path().join(&codex);
-                let Ok(meta) = std::fs::metadata(&path) else {
-                    continue;
-                };
-                if !meta.is_file() {
-                    continue;
-                }
-                let modified = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
-                if newest.as_ref().is_none_or(|(time, _)| modified > *time) {
-                    newest = Some((
-                        modified,
-                        Located {
-                            path,
-                            found_in: Some(format!("inside the ChatGPT extension for {editor}")),
-                        },
-                    ));
-                }
+                copies.push(Located {
+                    path: platform.path().join(&codex),
+                    found_in: Some(format!("inside the ChatGPT extension for {editor}")),
+                });
             }
         }
     }
-    newest.map(|(_, located)| located)
+
+    copies
+        .into_iter()
+        .filter_map(|copy| {
+            let meta = std::fs::metadata(&copy.path).ok()?;
+            meta.is_file()
+                .then(|| (meta.modified().unwrap_or(std::time::UNIX_EPOCH), copy))
+        })
+        .max_by_key(|(modified, _)| *modified)
+        .map(|(_, copy)| copy)
 }
 
 /// Looks for one tool and asks it for its version.
@@ -441,6 +451,42 @@ mod tests {
         assert_eq!(
             found.found_in.as_deref(),
             Some("inside the ChatGPT extension for VS Code")
+        );
+    }
+
+    #[test]
+    fn a_newer_codex_app_copy_wins_over_an_older_extension_copy() {
+        let home = tempfile::tempdir().unwrap();
+        let codex = program_file("codex");
+        let in_extension = home
+            .path()
+            .join(".cursor")
+            .join("extensions")
+            .join("openai.chatgpt-1.0.0")
+            .join("bin")
+            .join("linux-x86_64")
+            .join(&codex);
+        let in_app = home
+            .path()
+            .join(".codex")
+            .join("plugins")
+            .join(".plugin-appserver")
+            .join(&codex);
+        touch(&in_extension);
+        touch(&in_app);
+        let earlier = std::time::SystemTime::now() - Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(&in_extension)
+            .unwrap()
+            .set_modified(earlier)
+            .unwrap();
+
+        let found = find_in_known_places(ToolId::Codex, home.path()).unwrap();
+        assert_eq!(found.path, in_app);
+        assert_eq!(
+            found.found_in.as_deref(),
+            Some("installed with the Codex app")
         );
     }
 

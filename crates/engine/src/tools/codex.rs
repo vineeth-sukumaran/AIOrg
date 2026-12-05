@@ -3,7 +3,7 @@
 //! Uses the documented non-interactive mode: `codex exec --json`, which
 //! prints one JSON event per line. The prompt goes on standard input.
 //! Reference: https://learn.chatgpt.com/docs/non-interactive-mode
-//! Checked against `codex exec --help` of codex-cli 0.155.
+//! Checked against codex-cli 0.155 (`exec --help`) and 0.167 (a real run).
 //!
 //! `codex exec` reuses the sign-in the customer already saved.
 
@@ -86,6 +86,21 @@ pub(crate) fn arguments(request: &SessionRequest) -> Vec<String> {
     args
 }
 
+/// Codex sometimes reports a failure as the service's raw JSON reply. When
+/// it does, this picks the sentence out of it.
+fn readable(message: &str) -> String {
+    serde_json::from_str::<Value>(message)
+        .ok()
+        .and_then(|reply| {
+            reply
+                .get("error")
+                .and_then(|e| e.get("message"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| message.to_string())
+}
+
 /// Reads the JSON Lines stream that `codex exec --json` prints.
 pub(crate) fn parse(stdout: &str) -> Result<SessionResult> {
     let mut text: Option<String> = None;
@@ -135,23 +150,21 @@ pub(crate) fn parse(stdout: &str) -> Result<SessionResult> {
                 });
             }
             Some("turn.failed") => {
-                failure = Some(
+                failure = Some(readable(
                     event
                         .get("error")
                         .and_then(|e| e.get("message"))
                         .and_then(Value::as_str)
-                        .unwrap_or("the turn failed")
-                        .to_string(),
-                );
+                        .unwrap_or("the turn failed"),
+                ));
             }
             Some("error") => {
-                failure = Some(
+                failure = Some(readable(
                     event
                         .get("message")
                         .and_then(Value::as_str)
-                        .unwrap_or("the run reported an error")
-                        .to_string(),
-                );
+                        .unwrap_or("the run reported an error"),
+                ));
             }
             _ => {}
         }
@@ -255,6 +268,30 @@ mod tests {
 {"type":"turn.failed","error":{"message":"You have hit your usage limit."}}"#;
         let err = parse(failed).unwrap_err().to_string();
         assert!(err.contains("usage limit"), "{err}");
+    }
+
+    #[test]
+    fn a_raw_service_reply_is_reduced_to_its_sentence() {
+        // What codex-cli 0.155 printed when its default model was refused.
+        let failed = r#"{"type":"thread.started","thread_id":"t"}
+{"type":"error","message":"{\"type\":\"error\",\"status\":400,\"error\":{\"type\":\"invalid_request_error\",\"message\":\"The 'example' model is not supported when using Codex with a ChatGPT account.\",\"code\":\"model_not_found\"}}"}"#;
+        assert_eq!(
+            parse(failed).unwrap_err().to_string(),
+            "Codex failed: The 'example' model is not supported when using Codex with a ChatGPT account."
+        );
+    }
+
+    #[test]
+    fn warnings_reported_as_items_do_not_fail_the_run() {
+        // Newer versions report ignored settings as items of type "error".
+        let stream = r#"{"type":"thread.started","thread_id":"t"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Codex is ignoring 1 unrecognized configuration setting."}}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"READY"}}
+{"type":"turn.completed","usage":{"input_tokens":22972,"cached_input_tokens":15360,"cache_write_input_tokens":0,"output_tokens":5,"reasoning_output_tokens":0}}"#;
+        let r = parse(stream).unwrap();
+        assert_eq!(r.text, "READY");
+        assert_eq!(r.usage.input_tokens, 22972);
     }
 
     #[test]

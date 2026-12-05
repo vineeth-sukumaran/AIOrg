@@ -84,8 +84,9 @@ already saved on the PC.
 Vendors often install their tool without adding it to the PATH, so
 `tools::find` looks on the PATH first and then in the places they use:
 `~/.local/bin` for Claude Code, the Antigravity app's `~/.gemini/bin` for
-`agy`, and the ChatGPT extension folder of VS Code and similar editors for
-Codex. The setup screen says where each tool was found.
+`agy`, and for Codex the copies kept by the Codex app and by the ChatGPT
+extension of VS Code and similar editors, whichever was updated last. The
+setup screen says where each tool was found.
 
 ## Data on the PC
 

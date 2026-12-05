@@ -47,8 +47,9 @@ Download the installer for your system from the repository's Releases page.
 - Linux: `.deb`, `.rpm` or `.AppImage`.
 
 AIOrg needs at least one of these installed and signed in on the PC:
-Claude Code (`claude`), Codex (`codex`, or the ChatGPT extension for VS Code
-that includes it) or Antigravity (`agy`, which the Antigravity app installs).
+Claude Code (`claude`), Codex (`codex`, or the Codex app or ChatGPT editor
+extension, which include it) or Antigravity (`agy`, which the Antigravity app
+installs).
 Gemini models are reached through Antigravity. It also needs `git`, signed in
 to GitHub.
 
