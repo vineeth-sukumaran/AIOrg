@@ -75,6 +75,6 @@ mod tests {
         assert_eq!(claude.sessions, 2);
         assert_eq!(claude.usage.input_tokens, 150);
         assert_eq!(claude.usage.output_tokens, 15);
-        assert_eq!(ledger.totals(ToolId::GeminiCli), ToolTotals::default());
+        assert_eq!(ledger.totals(ToolId::Antigravity), ToolTotals::default());
     }
 }

@@ -1,7 +1,7 @@
 // The data the engine sends to the window. Field names match the Rust
 // types in crates/engine exactly; keep the two in step.
 
-export type ToolId = "ClaudeCode" | "Codex" | "GeminiCli" | "Antigravity";
+export type ToolId = "ClaudeCode" | "Codex" | "Antigravity";
 
 export interface ToolInfo {
   id: ToolId;
@@ -10,8 +10,11 @@ export interface ToolInfo {
   command: string;
   installed: boolean;
   path: string | null;
+  /** Where the tool was found when it is not on the PATH, in words. */
+  found_in: string | null;
   version: string | null;
-  has_connector: boolean;
+  /** What to do when the tool is not on this PC. */
+  install_hint: string;
 }
 
 export interface PlanSetup {
@@ -170,6 +173,5 @@ export interface Api {
 export const TOOL_NAMES: Record<ToolId, string> = {
   ClaudeCode: "Claude Code",
   Codex: "Codex",
-  GeminiCli: "Gemini CLI",
   Antigravity: "Antigravity",
 };

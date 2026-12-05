@@ -45,3 +45,9 @@ fn real_claude_code_answers() {
 fn real_codex_answers() {
     probe(ToolId::Codex);
 }
+
+#[test]
+#[ignore = "uses your Google subscription"]
+fn real_antigravity_answers() {
+    probe(ToolId::Antigravity);
+}

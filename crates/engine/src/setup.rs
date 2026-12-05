@@ -97,12 +97,6 @@ impl SetupState {
         if enabled.is_empty() {
             problems.push("Choose at least one AI subscription.".to_string());
         }
-        if !enabled.iter().any(|p| p.tool.has_connector()) && !enabled.is_empty() {
-            problems.push(
-                "Choose at least one subscription this version can run: Claude Code or Codex."
-                    .to_string(),
-            );
-        }
         for plan in &enabled {
             if !(1..=100).contains(&plan.share_percent) {
                 problems.push(format!(
@@ -132,12 +126,7 @@ impl SetupState {
         match &self.product_owner {
             None => problems.push("Choose the tool for the product owner.".to_string()),
             Some(choice) => {
-                if !choice.tool.has_connector() {
-                    problems.push(format!(
-                        "{} cannot hold the product owner seat in this version.",
-                        choice.tool.name()
-                    ));
-                } else if !self.plan(choice.tool).is_some_and(|p| p.enabled) {
+                if !self.plan(choice.tool).is_some_and(|p| p.enabled) {
                     problems.push(format!(
                         "The product owner uses {}, which is not among the chosen subscriptions.",
                         choice.tool.name()
@@ -215,20 +204,6 @@ mod tests {
         let mut s = ready(dir.path());
         s.workspace = Some(dir.path().join("gone").display().to_string());
         assert!(s.problems().iter().any(|p| p.contains("does not exist")));
-    }
-
-    #[test]
-    fn a_tool_without_a_connector_cannot_be_the_only_subscription() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut s = ready(dir.path());
-        for p in &mut s.plans {
-            p.enabled = p.tool == ToolId::GeminiCli;
-        }
-        assert!(
-            s.problems()
-                .iter()
-                .any(|p| p.contains("this version can run"))
-        );
     }
 
     #[test]

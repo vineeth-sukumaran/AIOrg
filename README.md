@@ -11,15 +11,16 @@ Private and proprietary. See `LICENSE`.
 
 - Installs as a normal desktop app on Windows and Linux.
 - Setup in four steps:
-  1. **Connect.** Finds Claude Code, Codex, Gemini CLI and Antigravity on the
-     PC. You choose which subscriptions to use, the GitHub repository and
-     the workspace folder.
+  1. **Connect.** Finds Claude Code, Codex and Antigravity on the PC, on
+     the PATH or where their apps and editor extensions keep them. You
+     choose which subscriptions to use, the GitHub repository and the
+     workspace folder.
   2. **Discover.** Sends one test message through each chosen tool to
      confirm your sign-in works, and shows which model answered.
   3. **Product owner.** You choose the tool and model for the product owner.
   4. **Reserve.** You set how much of each subscription AIOrg may use.
-- A conversation with the product owner, run through Claude Code or Codex
-  with your own sign-in.
+- A conversation with the product owner, run through Claude Code, Codex or
+  Antigravity with your own sign-in.
 - Change requests are recorded as backlog or immediate.
 - A progress screen showing the V, the seats and what each tool has used.
 
@@ -35,7 +36,6 @@ app. The app says so on the screens concerned.
   the baseline on GitHub.
 - Knowledge claims shared between seats.
 - Measuring plan limits and holding work back at your reserve.
-- Connectors for Gemini CLI and Antigravity (they are detected only).
 - The product server (role cards, interviews, licence) and signed installers.
 
 ## Install
@@ -47,8 +47,10 @@ Download the installer for your system from the repository's Releases page.
 - Linux: `.deb`, `.rpm` or `.AppImage`.
 
 AIOrg needs at least one of these installed and signed in on the PC:
-Claude Code (`claude`) or Codex (`codex`). It also needs `git`, signed in to
-GitHub.
+Claude Code (`claude`), Codex (`codex`, or the ChatGPT extension for VS Code
+that includes it) or Antigravity (`agy`, which the Antigravity app installs).
+Gemini models are reached through Antigravity. It also needs `git`, signed in
+to GitHub.
 
 ## Develop
 

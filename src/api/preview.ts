@@ -26,42 +26,37 @@ const tools: ToolInfo[] = [
   {
     id: "ClaudeCode",
     name: "Claude Code",
-    vendor: "Anthropic",
+    vendor: "Anthropic, on your Claude plan",
     command: "claude",
     installed: true,
     path: "/usr/local/bin/claude",
+    found_in: null,
     version: "0.0.0 (sample)",
-    has_connector: true,
+    install_hint: "Install Claude Code, run claude once and sign in.",
   },
   {
     id: "Codex",
     name: "Codex",
-    vendor: "OpenAI",
+    vendor: "OpenAI, on your ChatGPT plan",
     command: "codex",
     installed: true,
-    path: "/usr/local/bin/codex",
+    path: "/home/sample/.vscode/extensions/openai.chatgpt-0.0.0/bin/linux-x86_64/codex",
+    found_in: "inside the ChatGPT extension for VS Code",
     version: "0.0.0 (sample)",
-    has_connector: true,
-  },
-  {
-    id: "GeminiCli",
-    name: "Gemini CLI",
-    vendor: "Google",
-    command: "gemini",
-    installed: false,
-    path: null,
-    version: null,
-    has_connector: false,
+    install_hint:
+      "Install the Codex command-line tool or the ChatGPT extension for your editor, and sign in.",
   },
   {
     id: "Antigravity",
     name: "Antigravity",
-    vendor: "Google",
+    vendor: "Google, for Gemini models",
     command: "agy",
-    installed: true,
-    path: "/usr/local/bin/agy",
-    version: "0.0.0 (sample)",
-    has_connector: false,
+    installed: false,
+    path: null,
+    found_in: null,
+    version: null,
+    install_hint:
+      "Install the Antigravity command-line tool (agy), run it once and sign in with Google.",
   },
 ];
 
@@ -116,7 +111,6 @@ const changes: ChangeRequest[] = ready
 const sessions: Record<ToolId, number> = {
   ClaudeCode: ready ? 1 : 0,
   Codex: 0,
-  GeminiCli: 0,
   Antigravity: 0,
 };
 
@@ -240,11 +234,11 @@ export const preview: Api = {
   probeTool: async (tool) => {
     await wait(900);
     const info = tools.find((t) => t.id === tool);
-    if (!info?.has_connector)
+    if (!info?.installed)
       return {
         tool,
         answered: false,
-        message: `${info?.name ?? tool} cannot be run by this version yet`,
+        message: `${info?.name ?? tool} is not installed on this PC`,
         model: null,
         usage: { input_tokens: 0, output_tokens: 0, cached_input_tokens: 0 },
       };

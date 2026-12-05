@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::{Connector, SessionRequest, SessionResult, ToolId, Usage, locate, process, tail};
+use super::{
+    Connector, SessionRequest, SessionResult, ToolId, Usage, failure_detail, locate, process,
+};
 use crate::error::{EngineError, Result};
 use crate::ids;
 
@@ -73,14 +75,7 @@ impl Connector for ClaudeCode {
             Err(parse_error) if output.success() => Err(parse_error),
             Err(_) => Err(EngineError::ToolFailed {
                 tool: NAME.to_string(),
-                message: {
-                    let detail = tail(&output.stderr, 6);
-                    if detail.is_empty() {
-                        tail(&output.stdout, 6)
-                    } else {
-                        detail
-                    }
-                },
+                message: failure_detail(&output),
             }),
         }
     }

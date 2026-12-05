@@ -62,6 +62,10 @@ One session is one run of a vendor tool for one task.
    - Codex: `codex exec --json --skip-git-repo-check -C <folder>`, the role
      card placed before the prompt, and `--sandbox workspace-write` only
      when the session may change files.
+   - Antigravity: `agy --input-format stream-json --output-format
+     stream-json`, the prompt sent as one JSON message, the role card placed
+     before the prompt, `--mode plan` for sessions that may not change files
+     and `--mode auto` for those that may.
 3. `tools::process` starts the program, enforces the time limit and stops
    the program together with everything it started if the limit is reached.
 4. The connector reads the tool's output into a `SessionResult`: the text,
@@ -74,6 +78,14 @@ with each message.
 
 The app never sees a login. The vendor tool uses the sign-in the customer
 already saved on the PC.
+
+## Finding the tools
+
+Vendors often install their tool without adding it to the PATH, so
+`tools::find` looks on the PATH first and then in the places they use:
+`~/.local/bin` for Claude Code, the Antigravity app's `~/.gemini/bin` for
+`agy`, and the ChatGPT extension folder of VS Code and similar editors for
+Codex. The setup screen says where each tool was found.
 
 ## Data on the PC
 

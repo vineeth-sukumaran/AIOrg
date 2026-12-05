@@ -4,11 +4,12 @@
 //! The app only ever starts the vendor's own, unmodified program, which the
 //! customer installed and signed in to. It never sees or handles a login.
 
+pub mod antigravity;
 pub mod claude;
 pub mod codex;
 pub mod process;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -19,32 +20,26 @@ use crate::error::{EngineError, Result};
 pub enum ToolId {
     ClaudeCode,
     Codex,
-    GeminiCli,
     Antigravity,
 }
 
 impl ToolId {
-    pub const ALL: [ToolId; 4] = [
-        ToolId::ClaudeCode,
-        ToolId::Codex,
-        ToolId::GeminiCli,
-        ToolId::Antigravity,
-    ];
+    pub const ALL: [ToolId; 3] = [ToolId::ClaudeCode, ToolId::Codex, ToolId::Antigravity];
 
     pub fn name(self) -> &'static str {
         match self {
             ToolId::ClaudeCode => "Claude Code",
             ToolId::Codex => "Codex",
-            ToolId::GeminiCli => "Gemini CLI",
             ToolId::Antigravity => "Antigravity",
         }
     }
 
+    /// Who makes the tool, and which subscription it uses.
     pub fn vendor(self) -> &'static str {
         match self {
-            ToolId::ClaudeCode => "Anthropic",
-            ToolId::Codex => "OpenAI",
-            ToolId::GeminiCli | ToolId::Antigravity => "Google",
+            ToolId::ClaudeCode => "Anthropic, on your Claude plan",
+            ToolId::Codex => "OpenAI, on your ChatGPT plan",
+            ToolId::Antigravity => "Google, for Gemini models",
         }
     }
 
@@ -53,16 +48,31 @@ impl ToolId {
         match self {
             ToolId::ClaudeCode => "claude",
             ToolId::Codex => "codex",
-            ToolId::GeminiCli => "gemini",
             ToolId::Antigravity => "agy",
         }
     }
 
-    /// Whether this build can run sessions through the tool. Tools without
-    /// a connector are detected and shown, but cannot hold a seat yet.
-    pub fn has_connector(self) -> bool {
-        matches!(self, ToolId::ClaudeCode | ToolId::Codex)
+    /// What to do when the tool is not on this PC.
+    pub fn install_hint(self) -> &'static str {
+        match self {
+            ToolId::ClaudeCode => "Install Claude Code, run claude once and sign in.",
+            ToolId::Codex => {
+                "Install the Codex command-line tool or the ChatGPT extension for your editor, and sign in."
+            }
+            ToolId::Antigravity => {
+                "Install the Antigravity command-line tool (agy), run it once and sign in with Google."
+            }
+        }
     }
+}
+
+/// A tool's program on this PC.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Located {
+    pub path: PathBuf,
+    /// Where it was found when it is not on the PATH, in words for the
+    /// customer. `None` means it is on the PATH.
+    pub found_in: Option<String>,
 }
 
 /// What the app found out about one tool on this PC.
@@ -74,16 +84,144 @@ pub struct ToolInfo {
     pub command: String,
     pub installed: bool,
     pub path: Option<String>,
+    pub found_in: Option<String>,
     pub version: Option<String>,
-    pub has_connector: bool,
+    pub install_hint: String,
 }
 
-/// Looks for one tool on the PATH and asks it for its version.
-pub fn detect(id: ToolId) -> ToolInfo {
-    let found = which::which(id.command()).ok();
-    let version = found.as_ref().and_then(|path| {
-        let out = process::run(
+/// Finds a tool's program: first on the PATH, then in the places vendors
+/// install it without adding it to the PATH.
+pub fn find(id: ToolId) -> Option<Located> {
+    if let Ok(path) = which::which(id.command()) {
+        return Some(Located {
             path,
+            found_in: None,
+        });
+    }
+    find_in_known_places(id, &home_dir()?)
+}
+
+fn home_dir() -> Option<PathBuf> {
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(var)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+fn program_file(name: &str) -> String {
+    if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    }
+}
+
+/// Editors whose extension folder can hold the ChatGPT extension, which
+/// ships the Codex program inside it.
+const EDITORS: [(&str, &str); 6] = [
+    (".vscode", "VS Code"),
+    (".vscode-insiders", "VS Code Insiders"),
+    (".cursor", "Cursor"),
+    (".windsurf", "Windsurf"),
+    (".antigravity-ide", "Antigravity IDE"),
+    (".antigravity", "Antigravity"),
+];
+
+pub(crate) fn find_in_known_places(id: ToolId, home: &Path) -> Option<Located> {
+    let first = |places: Vec<(PathBuf, &str)>| {
+        places
+            .into_iter()
+            .find(|(path, _)| path.is_file())
+            .map(|(path, found_in)| Located {
+                path,
+                found_in: Some(found_in.to_string()),
+            })
+    };
+
+    match id {
+        ToolId::ClaudeCode => first(vec![(
+            home.join(".local").join("bin").join(program_file("claude")),
+            "in your user folder",
+        )]),
+        ToolId::Antigravity => {
+            let agy = program_file("agy");
+            first(vec![
+                // Where the Antigravity app keeps its command-line tool.
+                (
+                    home.join(".gemini").join("bin").join(&agy),
+                    "installed with Antigravity",
+                ),
+                // Where the stand-alone installers put it.
+                (
+                    home.join(".local").join("bin").join(&agy),
+                    "in your user folder",
+                ),
+                (
+                    home.join("AppData")
+                        .join("Local")
+                        .join("agy")
+                        .join("bin")
+                        .join(&agy),
+                    "in your user folder",
+                ),
+            ])
+        }
+        ToolId::Codex => codex_in_editor_extension(home),
+    }
+}
+
+/// The ChatGPT extension keeps the Codex program at
+/// `<editor>/extensions/openai.chatgpt-<version>/bin/<platform>/codex`.
+/// Returns the most recently installed one.
+fn codex_in_editor_extension(home: &Path) -> Option<Located> {
+    let codex = program_file("codex");
+    let mut newest: Option<(std::time::SystemTime, Located)> = None;
+
+    for (folder, editor) in EDITORS {
+        let Ok(extensions) = std::fs::read_dir(home.join(folder).join("extensions")) else {
+            continue;
+        };
+        for extension in extensions.flatten() {
+            if !extension
+                .file_name()
+                .to_string_lossy()
+                .starts_with("openai.chatgpt-")
+            {
+                continue;
+            }
+            let Ok(platforms) = std::fs::read_dir(extension.path().join("bin")) else {
+                continue;
+            };
+            for platform in platforms.flatten() {
+                let path = platform.path().join(&codex);
+                let Ok(meta) = std::fs::metadata(&path) else {
+                    continue;
+                };
+                if !meta.is_file() {
+                    continue;
+                }
+                let modified = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+                if newest.as_ref().is_none_or(|(time, _)| modified > *time) {
+                    newest = Some((
+                        modified,
+                        Located {
+                            path,
+                            found_in: Some(format!("inside the ChatGPT extension for {editor}")),
+                        },
+                    ));
+                }
+            }
+        }
+    }
+    newest.map(|(_, located)| located)
+}
+
+/// Looks for one tool and asks it for its version.
+pub fn detect(id: ToolId) -> ToolInfo {
+    let located = find(id);
+    let version = located.as_ref().and_then(|l| {
+        let out = process::run(
+            &l.path,
             &["--version".to_string()],
             None,
             &[],
@@ -103,10 +241,11 @@ pub fn detect(id: ToolId) -> ToolInfo {
         name: id.name().to_string(),
         vendor: id.vendor().to_string(),
         command: id.command().to_string(),
-        installed: found.is_some(),
-        path: found.map(|p| p.display().to_string()),
+        installed: located.is_some(),
+        path: located.as_ref().map(|l| l.path.display().to_string()),
+        found_in: located.and_then(|l| l.found_in),
         version: version.filter(|v| !v.is_empty()),
-        has_connector: id.has_connector(),
+        install_hint: id.install_hint().to_string(),
     }
 }
 
@@ -129,6 +268,18 @@ pub struct SessionRequest {
     pub timeout: Duration,
 }
 
+impl SessionRequest {
+    /// The prompt with the role card placed before it, for tools that have
+    /// no separate option for extra system instructions.
+    pub(crate) fn prompt_with_role_card(&self) -> String {
+        match &self.role_card {
+            Some(card) => format!("{card}\n\n---\n\n{}", self.prompt),
+            None => self.prompt.clone(),
+        }
+    }
+}
+
+/// Tokens a session used. `input_tokens` includes the cached ones.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Usage {
     pub input_tokens: u64,
@@ -162,22 +313,33 @@ pub trait Connector: Send + Sync {
 
 /// The connector for a tool installed on this PC.
 pub fn connector(id: ToolId) -> Result<Box<dyn Connector>> {
-    match id {
-        ToolId::ClaudeCode => Ok(Box::new(claude::ClaudeCode::locate()?)),
-        ToolId::Codex => Ok(Box::new(codex::Codex::locate()?)),
-        other => Err(EngineError::NoConnector {
-            tool: other.name().to_string(),
-        }),
-    }
-}
-
-pub(crate) fn locate(id: ToolId) -> Result<PathBuf> {
-    which::which(id.command()).map_err(|_| EngineError::ToolMissing {
-        tool: id.name().to_string(),
+    Ok(match id {
+        ToolId::ClaudeCode => Box::new(claude::ClaudeCode::locate()?),
+        ToolId::Codex => Box::new(codex::Codex::locate()?),
+        ToolId::Antigravity => Box::new(antigravity::Antigravity::locate()?),
     })
 }
 
-/// The last non-empty lines of a program's error output, for messages.
+pub(crate) fn locate(id: ToolId) -> Result<PathBuf> {
+    find(id)
+        .map(|l| l.path)
+        .ok_or_else(|| EngineError::ToolMissing {
+            tool: id.name().to_string(),
+        })
+}
+
+/// What to report when a tool stopped without explaining itself in its
+/// normal output: the end of its error output, or of its output.
+pub(crate) fn failure_detail(output: &process::Output) -> String {
+    let detail = tail(&output.stderr, 6);
+    if detail.is_empty() {
+        tail(&output.stdout, 6)
+    } else {
+        detail
+    }
+}
+
+/// The last non-empty lines of a program's output, for messages.
 pub(crate) fn tail(text: &str, lines: usize) -> String {
     let kept: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
     let start = kept.len().saturating_sub(lines);
@@ -188,12 +350,9 @@ pub(crate) fn tail(text: &str, lines: usize) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn only_tools_with_connectors_can_hold_seats() {
-        assert!(ToolId::ClaudeCode.has_connector());
-        assert!(ToolId::Codex.has_connector());
-        assert!(!ToolId::GeminiCli.has_connector());
-        assert!(connector(ToolId::Antigravity).is_err());
+    fn touch(path: &Path) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "stand-in").unwrap();
     }
 
     #[test]
@@ -202,7 +361,104 @@ mod tests {
         assert_eq!(all.len(), ToolId::ALL.len());
         for info in all {
             assert_eq!(info.installed, info.path.is_some());
+            assert!(!info.install_hint.is_empty());
         }
+    }
+
+    #[test]
+    fn nothing_is_found_in_an_empty_home() {
+        let home = tempfile::tempdir().unwrap();
+        for id in ToolId::ALL {
+            assert_eq!(find_in_known_places(id, home.path()), None);
+        }
+    }
+
+    #[test]
+    fn finds_agy_where_the_antigravity_app_keeps_it() {
+        let home = tempfile::tempdir().unwrap();
+        let agy = home
+            .path()
+            .join(".gemini")
+            .join("bin")
+            .join(program_file("agy"));
+        touch(&agy);
+        let found = find_in_known_places(ToolId::Antigravity, home.path()).unwrap();
+        assert_eq!(found.path, agy);
+        assert_eq!(
+            found.found_in.as_deref(),
+            Some("installed with Antigravity")
+        );
+    }
+
+    #[test]
+    fn finds_claude_in_the_user_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let claude = home
+            .path()
+            .join(".local")
+            .join("bin")
+            .join(program_file("claude"));
+        touch(&claude);
+        let found = find_in_known_places(ToolId::ClaudeCode, home.path()).unwrap();
+        assert_eq!(found.path, claude);
+    }
+
+    #[test]
+    fn finds_codex_inside_the_newest_chatgpt_extension() {
+        let home = tempfile::tempdir().unwrap();
+        let codex = program_file("codex");
+        let extensions = home.path().join(".vscode").join("extensions");
+        let old = extensions
+            .join("openai.chatgpt-1.0.0-win32-x64")
+            .join("bin")
+            .join("windows-x86_64")
+            .join(&codex);
+        let new = extensions
+            .join("openai.chatgpt-2.0.0-win32-x64")
+            .join("bin")
+            .join("windows-x86_64")
+            .join(&codex);
+        touch(&old);
+        touch(&new);
+        // An unrelated extension with the same file name is ignored.
+        touch(
+            &extensions
+                .join("someone.else-9.9.9")
+                .join("bin")
+                .join("x")
+                .join(&codex),
+        );
+        let earlier = std::time::SystemTime::now() - Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(earlier)
+            .unwrap();
+
+        let found = find_in_known_places(ToolId::Codex, home.path()).unwrap();
+        assert_eq!(found.path, new);
+        assert_eq!(
+            found.found_in.as_deref(),
+            Some("inside the ChatGPT extension for VS Code")
+        );
+    }
+
+    #[test]
+    fn the_role_card_goes_before_the_prompt() {
+        let mut request = SessionRequest {
+            prompt: "hello".into(),
+            role_card: None,
+            workdir: PathBuf::from("."),
+            model: None,
+            write_access: false,
+            timeout: Duration::from_secs(1),
+        };
+        assert_eq!(request.prompt_with_role_card(), "hello");
+        request.role_card = Some("You are the product owner.".into());
+        let prompt = request.prompt_with_role_card();
+        assert!(prompt.starts_with("You are the product owner."));
+        assert!(prompt.ends_with("hello"));
     }
 
     #[test]

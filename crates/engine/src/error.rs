@@ -14,9 +14,6 @@ pub enum EngineError {
     #[error("{tool} is not installed or not on the PATH")]
     ToolMissing { tool: String },
 
-    #[error("{tool} has no connector yet")]
-    NoConnector { tool: String },
-
     #[error("{tool} did not finish within {seconds} seconds")]
     Timeout { tool: String, seconds: u64 },
 

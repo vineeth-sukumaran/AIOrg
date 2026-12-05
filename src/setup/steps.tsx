@@ -6,8 +6,9 @@ import { usageText } from "../format";
 import type { StepProps } from "./SetupFlow";
 
 function signInHint(tool: ToolInfo | undefined): string {
-  const command = tool?.command ?? "the tool";
-  return `Open a terminal, run ${command}, sign in, then test again.`;
+  // A tool that is not on the PATH has to be started by its full path.
+  const program = tool?.found_in && tool.path ? `"${tool.path}"` : (tool?.command ?? "the tool");
+  return `If it is not signed in: open a terminal, run ${program}, sign in, then test again.`;
 }
 
 /** Step 1: subscriptions, repository and workspace folder. */
@@ -56,7 +57,7 @@ export function ConnectStep({ state, tools, change, changePlan, detect }: StepPr
           <div>
             {tools.map((tool) => {
               const plan = state.plans.find((p) => p.tool === tool.id);
-              const usable = tool.installed && tool.has_connector;
+              const usable = tool.installed;
               const enabled = usable && !!plan?.enabled;
               return (
                 <div className={`choice ${usable ? "" : "off"}`} key={tool.id}>
@@ -162,21 +163,16 @@ function ToolFound({ tool }: { tool: ToolInfo }) {
     return (
       <span className="status soft small">
         <span className="dot" />
-        Not found on this PC. Install it, sign in, then look again.
-      </span>
-    );
-  if (!tool.has_connector)
-    return (
-      <span className="status soft small">
-        <span className="dot" />
-        Found{tool.version ? `, ${tool.version}` : ""}. This version of AIOrg
-        cannot run it yet.
+        <span>Not found on this PC. {tool.install_hint} Then look again.</span>
       </span>
     );
   return (
     <span className="status small">
       <span className="dot ok" />
-      Found{tool.version ? `, ${tool.version}` : ""}
+      <span>
+        Found{tool.found_in ? ` ${tool.found_in}` : ""}
+        {tool.version ? `, ${tool.version}` : ""}
+      </span>
     </span>
   );
 }

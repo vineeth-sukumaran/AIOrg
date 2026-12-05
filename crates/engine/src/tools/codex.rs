@@ -3,6 +3,7 @@
 //! Uses the documented non-interactive mode: `codex exec --json`, which
 //! prints one JSON event per line. The prompt goes on standard input.
 //! Reference: https://learn.chatgpt.com/docs/non-interactive-mode
+//! Checked against `codex exec --help` of codex-cli 0.155.
 //!
 //! `codex exec` reuses the sign-in the customer already saved.
 
@@ -10,7 +11,9 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use super::{Connector, SessionRequest, SessionResult, ToolId, Usage, locate, process, tail};
+use super::{
+    Connector, SessionRequest, SessionResult, ToolId, Usage, failure_detail, locate, process,
+};
 use crate::error::{EngineError, Result};
 
 const NAME: &str = "Codex";
@@ -34,7 +37,9 @@ impl Connector for Codex {
 
     fn run(&self, request: &SessionRequest) -> Result<SessionResult> {
         let args = arguments(request);
-        let prompt = full_prompt(request);
+        // Codex has no option for extra system instructions, so the role
+        // card is placed before the prompt.
+        let prompt = request.prompt_with_role_card();
         let output = process::run(
             &self.program,
             &args,
@@ -54,25 +59,9 @@ impl Connector for Codex {
             Err(parse_error) if output.success() => Err(parse_error),
             Err(_) => Err(EngineError::ToolFailed {
                 tool: NAME.to_string(),
-                message: {
-                    let detail = tail(&output.stderr, 6);
-                    if detail.is_empty() {
-                        tail(&output.stdout, 6)
-                    } else {
-                        detail
-                    }
-                },
+                message: failure_detail(&output),
             }),
         }
-    }
-}
-
-/// Codex has no flag for extra system instructions, so the role card is
-/// placed before the prompt.
-pub(crate) fn full_prompt(request: &SessionRequest) -> String {
-    match &request.role_card {
-        Some(card) => format!("{card}\n\n---\n\n{}", request.prompt),
-        None => request.prompt.clone(),
     }
 }
 
@@ -239,15 +228,6 @@ mod tests {
                 "workspace-write"
             ]
         );
-    }
-
-    #[test]
-    fn the_role_card_goes_before_the_prompt() {
-        let mut req = request(false, None);
-        req.role_card = Some("You are the product owner.".into());
-        let prompt = full_prompt(&req);
-        assert!(prompt.starts_with("You are the product owner."));
-        assert!(prompt.ends_with("hello"));
     }
 
     #[test]

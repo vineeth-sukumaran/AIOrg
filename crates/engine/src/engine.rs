@@ -231,7 +231,6 @@ impl Engine {
             // not a failure of the app.
             Err(
                 e @ (EngineError::ToolMissing { .. }
-                | EngineError::NoConnector { .. }
                 | EngineError::Timeout { .. }
                 | EngineError::ToolFailed { .. }
                 | EngineError::BadOutput { .. }),
@@ -492,11 +491,6 @@ mod tests {
         let engine = Engine::with_connectors(
             data.path(),
             Box::new(move |tool| {
-                if !tool.has_connector() {
-                    return Err(EngineError::NoConnector {
-                        tool: tool.name().to_string(),
-                    });
-                }
                 Ok(Box::new(Fake {
                     tool,
                     fail_with: fail_with.clone(),
@@ -617,9 +611,6 @@ mod tests {
         let probe = f.engine.probe(ToolId::Codex, None).unwrap();
         assert!(!probe.answered);
         assert!(probe.message.contains("Not signed in"));
-
-        let none = f.engine.probe(ToolId::GeminiCli, None).unwrap();
-        assert!(!none.answered);
     }
 
     #[test]
