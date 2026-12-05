@@ -75,8 +75,10 @@ npm run tauri build  # build the installer for the system you are on
 
 ## Release
 
-Push a tag such as `v0.1.0`. GitHub Actions builds the Windows and Linux
-installers and attaches them to a draft release. Details are in `AGENTS.md`.
+Push `main` to the `release` branch (`git push origin main:release`), or
+start the Release workflow by hand from the Actions tab. GitHub Actions
+builds the Windows and Linux installers and attaches them to a draft release.
+Details are in `AGENTS.md`.
 
 ## Where things are
 

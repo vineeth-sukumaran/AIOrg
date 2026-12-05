@@ -1,11 +1,14 @@
 name: Release
 
 # Builds the Windows and Linux installers and attaches them to a draft
-# GitHub release. Start it by pushing a tag such as v0.1.0, or by hand from
-# the Actions tab. The version comes from package.json.
+# GitHub release tagged v<version>. The version comes from package.json.
+#
+# Start it by pushing main to the release branch:
+#   git push origin main:release
+# or by hand from the Actions tab (Release, Run workflow).
 on:
   push:
-    tags: ["v*"]
+    branches: [release]
   workflow_dispatch:
 
 jobs:

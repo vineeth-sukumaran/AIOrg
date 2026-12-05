@@ -82,10 +82,14 @@ once (`npm run build`) and, on Linux, the Tauri system libraries listed in
 
 1. Set the new version in `package.json` and in `[workspace.package]` in
    `Cargo.toml`. Run `npm install` and `cargo check` so both lock files
-   follow.
-2. Commit, then push a tag: `git tag v0.2.0 && git push origin v0.2.0`.
-3. The Release workflow builds the installers and attaches them to a draft
-   release. Check them, then publish the draft.
+   follow. Commit to `main`.
+2. Push `main` to the `release` branch: `git push origin main:release`.
+   The Release workflow can also be started by hand from the Actions tab.
+3. The workflow builds the installers and attaches them to a draft release
+   tagged `v<version>`. Check them, then publish the draft.
+
+Use a new version for every release; building the same version twice
+uploads to the same draft.
 
 Keep the Tauri npm packages and Rust crates on the same minor version. Update
 them together (`npm update` and `cargo update`) and commit both lock files.
