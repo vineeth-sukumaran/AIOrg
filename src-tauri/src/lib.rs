@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use aiorg_engine::chat::{Chat, ChatTurn};
 use aiorg_engine::engine::{ProbeResult, SetupView, Snapshot};
-use aiorg_engine::github::RepositoryCheck;
+use aiorg_engine::github::{GitInfo, NewRepositoryLink, RepositoryCheck};
 use aiorg_engine::setup::SetupState;
 use aiorg_engine::tools::{ToolId, ToolInfo};
 use aiorg_engine::work::{ChangeRequest, Urgency};
@@ -68,6 +68,21 @@ async fn save_setup(engine: State<'_, Shared>, state: SetupState) -> CommandResu
 async fn finish_setup(engine: State<'_, Shared>) -> CommandResult<SetupView> {
     let engine = engine.inner().clone();
     off_thread(move || engine.finish_setup()).await
+}
+
+#[tauri::command]
+async fn git_info(engine: State<'_, Shared>) -> CommandResult<GitInfo> {
+    let engine = engine.inner().clone();
+    off_thread(move || Ok(engine.git_info())).await
+}
+
+#[tauri::command]
+async fn new_repository_link(
+    engine: State<'_, Shared>,
+    product: String,
+) -> CommandResult<NewRepositoryLink> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.new_repository_link(&product)).await
 }
 
 #[tauri::command]
@@ -134,6 +149,8 @@ pub fn run() {
             load_setup,
             save_setup,
             finish_setup,
+            git_info,
+            new_repository_link,
             check_repository,
             probe_tool,
             snapshot,

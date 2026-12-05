@@ -221,14 +221,33 @@ export const preview: Api = {
     setup.completed = true;
     return view();
   },
+  gitInfo: async () => ({ installed: true, version: "0.0.0 (sample)" }),
+  newRepositoryLink: async (product) => {
+    const name = product.trim().replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+    if (!name) throw "give the product a name with letters or numbers first";
+    return {
+      name,
+      url: `https://github.com/new?name=${name}&owner=@me&visibility=private`,
+    };
+  },
   checkRepository: async (url) => {
     await wait(500);
-    const ok = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+/.test(url.trim());
+    const m = url.trim().match(/github\.com\/([\w-]+)\/([\w.-]+)/);
+    if (!m)
+      return {
+        reachable: false,
+        message:
+          "This is not the address of a GitHub repository. It looks like https://github.com/your-name/your-product.",
+        address: null,
+        empty: false,
+        problem: "NotAnAddress",
+      };
     return {
-      reachable: ok,
-      message: ok
-        ? "Git can reach this repository."
-        : "This is not a GitHub repository address.",
+      reachable: true,
+      message: `Connected to ${m[1]}/${m[2]}. It is empty and ready.`,
+      address: `https://github.com/${m[1]}/${m[2]}`,
+      empty: true,
+      problem: null,
     };
   },
   probeTool: async (tool) => {

@@ -1,8 +1,7 @@
-import { useState } from "react";
-
-import { api, errorText, TOOL_NAMES } from "../api";
-import type { RepositoryCheck, ToolInfo } from "../api";
+import { api, TOOL_NAMES } from "../api";
+import type { ToolInfo } from "../api";
 import { usageText } from "../format";
+import { RepositoryGuide } from "./RepositoryGuide";
 import type { StepProps } from "./SetupFlow";
 
 function signInHint(tool: ToolInfo | undefined): string {
@@ -13,20 +12,6 @@ function signInHint(tool: ToolInfo | undefined): string {
 
 /** Step 1: subscriptions, repository and workspace folder. */
 export function ConnectStep({ state, tools, change, changePlan, detect }: StepProps) {
-  const [check, setCheck] = useState<RepositoryCheck | null>(null);
-  const [checking, setChecking] = useState(false);
-
-  const checkRepository = async () => {
-    setChecking(true);
-    setCheck(null);
-    try {
-      setCheck(await (await api()).checkRepository(state.repository ?? ""));
-    } catch (e) {
-      setCheck({ reachable: false, message: errorText(e) });
-    }
-    setChecking(false);
-  };
-
   const chooseFolder = async () => {
     const picked = await (await api()).pickFolder();
     if (picked) change({ workspace: picked });
@@ -102,46 +87,18 @@ export function ConnectStep({ state, tools, change, changePlan, detect }: StepPr
 
       <section className="stack">
         <h2>Your product</h2>
-        <div className="field">
-          <label htmlFor="repository">GitHub repository</label>
-          <div className="with-button">
-            <input
-              id="repository"
-              className="input"
-              placeholder="https://github.com/owner/name"
-              value={state.repository ?? ""}
-              onChange={(e) => {
-                change({ repository: e.target.value });
-                setCheck(null);
-              }}
-            />
-            <button
-              className="btn"
-              disabled={checking || !state.repository?.trim()}
-              onClick={() => void checkRepository()}
-            >
-              {checking ? "Checking" : "Check access"}
-            </button>
-          </div>
-          <span className="hint">
-            Everything the agents produce is kept here. Git on this PC must
-            already be signed in to GitHub.
-          </span>
-          {check && (
-            <span className={`status ${check.reachable ? "" : "bad"}`} role="status">
-              <span className={`dot ${check.reachable ? "ok" : "bad"}`} />
-              {check.message}
-            </span>
-          )}
-        </div>
+        <RepositoryGuide
+          repository={state.repository}
+          onChange={(repository) => change({ repository })}
+        />
 
         <div className="field">
-          <label htmlFor="workspace">Workspace folder</label>
+          <label htmlFor="workspace">Folder on this PC</label>
           <div className="with-button">
             <input
               id="workspace"
               className="input"
-              placeholder="A folder on this PC"
+              placeholder="Choose or type a folder"
               value={state.workspace ?? ""}
               onChange={(e) => change({ workspace: e.target.value })}
             />
@@ -150,7 +107,8 @@ export function ConnectStep({ state, tools, change, changePlan, detect }: StepPr
             </button>
           </div>
           <span className="hint">
-            The one folder where agents may read and write files.
+            A folder on this PC for the product's files. It is the only place
+            agents may read and write.
           </span>
         </div>
       </section>

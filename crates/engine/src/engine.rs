@@ -10,7 +10,7 @@ use crate::aspice::{Process, Scope, Side};
 use crate::budget::UsageLedger;
 use crate::chat::{Chat, ChatTurn};
 use crate::error::{EngineError, Result};
-use crate::github::{self, RepositoryCheck};
+use crate::github::{self, GitInfo, NewRepositoryLink, RepositoryCheck};
 use crate::rolecards;
 use crate::seat::{Org, Role, Seat, SeatState};
 use crate::setup::SetupState;
@@ -162,6 +162,14 @@ impl Engine {
     pub fn save_setup(&self, mut state: SetupState) -> Result<SetupView> {
         let _guard = self.lock();
         state.normalise();
+        // Store the repository address in one form, however it was typed.
+        if let Some(address) = state
+            .repository
+            .as_deref()
+            .and_then(github::canonical_address)
+        {
+            state.repository = Some(address);
+        }
         // Only `finish_setup` may mark setup as completed, and a change that
         // breaks a finished setup reopens it.
         let was_completed = self.store.load::<SetupState>(SETUP)?.completed;
@@ -197,8 +205,17 @@ impl Engine {
         Ok(())
     }
 
-    pub fn check_repository(&self, url: &str) -> RepositoryCheck {
-        github::check_repository(url)
+    pub fn git_info(&self) -> GitInfo {
+        github::git_info()
+    }
+
+    /// The link to GitHub's own page for creating the product's repository.
+    pub fn new_repository_link(&self, product: &str) -> Result<NewRepositoryLink> {
+        github::new_repository_link(product)
+    }
+
+    pub fn check_repository(&self, address: &str) -> RepositoryCheck {
+        github::check_repository(address)
     }
 
     /// Sends one short test message through a tool, to confirm it answers
@@ -530,6 +547,18 @@ mod tests {
         assert!(!view.problems.is_empty());
         assert!(f.engine.finish_setup().is_err());
         assert!(f.engine.snapshot().unwrap().seats.is_empty());
+    }
+
+    #[test]
+    fn the_repository_address_is_stored_in_one_form() {
+        let f = fixture(None);
+        let mut state = f.engine.setup().unwrap().state;
+        state.repository = Some("git@github.com:owner/product.git".into());
+        let saved = f.engine.save_setup(state).unwrap();
+        assert_eq!(
+            saved.state.repository.as_deref(),
+            Some("https://github.com/owner/product")
+        );
     }
 
     #[test]

@@ -44,9 +44,33 @@ export interface SetupView {
   problems: string[];
 }
 
+export type CheckProblem =
+  | "NotAnAddress"
+  | "GitMissing"
+  | "NotFound"
+  | "SignIn"
+  | "Network"
+  | "Other";
+
 export interface RepositoryCheck {
   reachable: boolean;
   message: string;
+  /** The address in the form the app stores, when it could be read. */
+  address: string | null;
+  /** True when the repository has nothing in it yet. */
+  empty: boolean;
+  problem: CheckProblem | null;
+}
+
+export interface GitInfo {
+  installed: boolean;
+  version: string | null;
+}
+
+/** A link to GitHub's own page for creating a repository, filled in. */
+export interface NewRepositoryLink {
+  name: string;
+  url: string;
 }
 
 export interface Usage {
@@ -159,7 +183,9 @@ export interface Api {
   loadSetup(): Promise<SetupView>;
   saveSetup(state: SetupState): Promise<SetupView>;
   finishSetup(): Promise<SetupView>;
-  checkRepository(url: string): Promise<RepositoryCheck>;
+  gitInfo(): Promise<GitInfo>;
+  newRepositoryLink(product: string): Promise<NewRepositoryLink>;
+  checkRepository(address: string): Promise<RepositoryCheck>;
   probeTool(tool: ToolId, model: string | null): Promise<ProbeResult>;
   snapshot(): Promise<Snapshot>;
   chatHistory(): Promise<Chat>;

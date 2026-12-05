@@ -581,6 +581,49 @@ input[type="range"] {
   margin-top: var(--s2);
 }
 
+/* A short numbered path through one task. */
+.guide {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  counter-reset: guide;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+
+.guide > li {
+  counter-increment: guide;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: start;
+}
+
+.guide > li::before {
+  content: counter(guide);
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 22px;
+  line-height: 1.1;
+  color: var(--teal);
+}
+
+fieldset.plain {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+fieldset.plain > legend {
+  padding: 0;
+  margin-bottom: var(--s2);
+}
+
+.btn.inline {
+  padding: 0;
+  font-weight: 500;
+}
+
 .with-button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

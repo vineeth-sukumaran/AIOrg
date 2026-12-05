@@ -39,7 +39,7 @@ nothing in this repository depends on it.
 | `chat` | The conversation with the product owner. |
 | `rolecards` | The minimal starter role card. The real ones are not in this repository. |
 | `tools` | Finding vendor tools, and one connector per tool that can run sessions. |
-| `github` | Checks that git can reach the product's repository. |
+| `github` | Guides the customer to the product's repository: builds the link to GitHub's own "new repository" page, reads the address they paste, and checks that Git can reach it. Creates nothing and handles no login. |
 | `store` | Saves each kind of data as one JSON file, replaced whole on every save. |
 | `engine` | The entry point that ties these together. |
 

@@ -13,8 +13,10 @@ Private and proprietary. See `LICENSE`.
 - Setup in four steps:
   1. **Connect.** Finds Claude Code, Codex and Antigravity on the PC, on
      the PATH or where their apps and editor extensions keep them. You
-     choose which subscriptions to use, the GitHub repository and the
-     workspace folder.
+     choose which subscriptions to use and a folder on the PC. For the
+     product's repository the app guides you: it opens GitHub's own page
+     with the name filled in to create a private one, or takes the address
+     of one you have, then checks that Git can reach it.
   2. **Discover.** Sends one test message through each chosen tool to
      confirm your sign-in works, and shows which model answered.
   3. **Product owner.** You choose the tool and model for the product owner.
