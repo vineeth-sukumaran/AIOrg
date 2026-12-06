@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api, errorText, TOOL_NAMES } from "../api";
 import type { TestResult, ToolId } from "../api";
 import { modelText, toolAndModel, usageText } from "../format";
+import { WATCH_EVERY_MS, WATCH_FOR_MS } from "./SignInGuide";
 
 /** Starts a sentence the engine wrote in lower case with a capital. */
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -11,10 +12,22 @@ const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
  * The entrance test for the model chosen as product owner. OmniForge sets the
  * tasks and scores the answer itself; setup cannot finish without a pass.
  */
-export function EntranceTest(props: { tool: ToolId; model: string | null }) {
+export function EntranceTest(props: {
+  tool: ToolId;
+  model: string | null;
+  /**
+   * The tool accepted the model under another name than the one typed;
+   * that name is the one to keep.
+   */
+  onNamed: (model: string) => void;
+}) {
   const [results, setResults] = useState<TestResult[]>([]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** What to do in the update window, once it was opened. */
+  const [updating, setUpdating] = useState<string | null>(null);
+  /** The tool's version when its update was started; null while not watching. */
+  const [versionBefore, setVersionBefore] = useState<string | null>(null);
 
   useEffect(() => {
     void api()
@@ -36,13 +49,55 @@ export function EntranceTest(props: { tool: ToolId; model: string | null }) {
     setError(null);
     try {
       const a = await api();
-      await a.entranceTest(props.tool, props.model);
+      const tested = await a.entranceTest(props.tool, props.model);
       setResults(await a.entranceResults());
+      if (tested.model && tested.model !== props.model) props.onNamed(tested.model);
     } catch (e) {
       setError(sentence(errorText(e)));
     }
     setRunning(false);
   };
+
+  /** Opens the tool's own update, then tests again once its version changed. */
+  const update = async () => {
+    setError(null);
+    try {
+      const a = await api();
+      const before = (await a.detectTools()).find((t) => t.id === props.tool)?.version ?? "";
+      setUpdating((await a.openUpdate(props.tool)).steps);
+      setVersionBefore(before);
+    } catch (e) {
+      setError(sentence(errorText(e)));
+    }
+  };
+
+  const testAgain = useRef(run);
+  testAgain.current = run;
+  useEffect(() => {
+    if (versionBefore === null) return;
+    let stopped = false;
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (Date.now() - started > WATCH_FOR_MS) {
+        setVersionBefore(null);
+        return;
+      }
+      void api()
+        .then((a) => a.detectTools())
+        .then((tools) => {
+          const now = tools.find((t) => t.id === props.tool)?.version ?? "";
+          if (stopped || !now || now === versionBefore) return;
+          setVersionBefore(null);
+          setUpdating(null);
+          void testAgain.current();
+        })
+        .catch(() => undefined);
+    }, WATCH_EVERY_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [versionBefore, props.tool]);
 
   const missed = result?.checks.filter((c) => !c.passed) ?? [];
 
@@ -66,7 +121,9 @@ export function EntranceTest(props: { tool: ToolId; model: string | null }) {
             <span className={`dot ${result.passed ? "ok" : "bad"}`} />
             <span>
               {result.problem
-                ? `${name} gave no answer to check. ${sentence(result.problem)}`
+                ? `${name} gave no answer to check. ${sentence(result.problem)}${
+                    /[.!?]$/.test(result.problem) ? "" : "."
+                  }`
                 : `${name} ${result.passed ? "passed" : "did not pass"}: ${
                     result.checks.length - missed.length
                   } of ${result.checks.length} checks, in ${Math.round(result.seconds)} seconds, using ${usageText(result.usage)}.`}
@@ -86,8 +143,36 @@ export function EntranceTest(props: { tool: ToolId; model: string | null }) {
               </ul>
             </details>
           )}
-          {!result.passed && (
-            <p>Choose another model above, or test this one again.</p>
+          {result.needs_update ? (
+            <div className="stack tight">
+              <div className="row">
+                <button
+                  className={updating ? "btn" : "btn primary"}
+                  onClick={() => void update()}
+                >
+                  {updating
+                    ? `Open the update for ${TOOL_NAMES[props.tool]} again`
+                    : `Update ${TOOL_NAMES[props.tool]}`}
+                </button>
+              </div>
+              {versionBefore !== null && (
+                <span className="working small">
+                  <span className="dot" />
+                  Waiting for the update. OmniForge tests the model again by
+                  itself when it is done.
+                </span>
+              )}
+              {updating ? (
+                <span className="small">{updating}</span>
+              ) : (
+                <span className="soft small">
+                  This runs {TOOL_NAMES[props.tool]}'s own update in a window
+                  you can watch.
+                </span>
+              )}
+            </div>
+          ) : (
+            !result.passed && <p>Choose another model above, or test this one again.</p>
           )}
         </div>
       ) : (
@@ -102,7 +187,11 @@ export function EntranceTest(props: { tool: ToolId; model: string | null }) {
       )}
 
       <div>
-        <button className="btn primary" disabled={running} onClick={() => void run()}>
+        <button
+          className={result?.needs_update ? "btn" : "btn primary"}
+          disabled={running}
+          onClick={() => void run()}
+        >
           {result ? "Test again" : "Test this model"}
         </button>
       </div>

@@ -548,14 +548,20 @@ export function OwnerStep({
             }
           />
           <span className="hint">
-            {TOOL_NAMES[owner.tool]} does not list its models, so type the name
-            it accepts for its model option, or leave this empty.
+            {TOOL_NAMES[owner.tool]} does not list its models. Type a model's
+            name as its maker writes it, or leave this empty. The entrance test
+            finds the name the tool accepts.
           </span>
         </div>
       )}
 
       {owner && (
-        <EntranceTest key={`${owner.tool}/${owner.model ?? ""}`} tool={owner.tool} model={owner.model} />
+        <EntranceTest
+          key={`${owner.tool}/${owner.model ?? ""}`}
+          tool={owner.tool}
+          model={owner.model}
+          onNamed={(model) => change({ product_owner: { tool: owner.tool, model } })}
+        />
       )}
       <LeftOut
         state={state}

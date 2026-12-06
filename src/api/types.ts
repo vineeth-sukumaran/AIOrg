@@ -207,6 +207,8 @@ export interface TestResult {
   usage: Usage;
   /** Why there is no answer to score, when the tool gave none. */
   problem: string | null;
+  /** True when the tool said it is too old for the model. */
+  needs_update: boolean;
 }
 
 /** One model in the search for the strongest. */
@@ -434,6 +436,8 @@ export interface Api {
   openKeyEntry(variable: string, service: string): Promise<Opened>;
   /** Opens a window that installs a tool with its maker's command. */
   openInstall(tool: ToolId): Promise<Opened>;
+  /** Opens a window that runs a tool's own update. */
+  openUpdate(tool: ToolId): Promise<Opened>;
   /** Gives a model the entrance test. This runs one session of the tool. */
   entranceTest(tool: ToolId, model: string | null): Promise<TestResult>;
   entranceResults(): Promise<TestResult[]>;

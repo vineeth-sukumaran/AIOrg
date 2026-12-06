@@ -428,6 +428,7 @@ export const preview: Api = {
       seconds: 1.8,
       usage: { input_tokens: 5600, output_tokens: 310, cached_input_tokens: 4100 },
       problem: null,
+      needs_update: false,
     };
     tested = tested.filter((r) => !(r.tool === tool && r.model === model));
     tested.push(result);
@@ -451,7 +452,7 @@ export const preview: Api = {
     };
     for (const c of compared.contenders) {
       tested = tested.filter((r) => !(r.tool === c.tool && r.model === c.model));
-      tested.push({ tool: c.tool, model: c.model, answered_by: c.model, at: now(), passed: true, checks: [], seconds: 2, usage, problem: null });
+      tested.push({ tool: c.tool, model: c.model, answered_by: c.model, at: now(), passed: true, checks: [], seconds: 2, usage, problem: null, needs_update: false });
     }
     return structuredClone(compared);
   },
@@ -477,6 +478,9 @@ export const preview: Api = {
   openKeyEntry: async () => ({ steps: "A window opens. Paste the key there and press Enter." }),
   openInstall: async (tool) => ({
     steps: `A window opens and installs ${tool}. When it has finished, close it and choose Look again.`,
+  }),
+  openUpdate: async (tool) => ({
+    steps: `A window opens and ${tool} updates itself. When it has finished, press a key in the window to close it.`,
   }),
   probeTool: async (tool) => {
     await wait(900);

@@ -535,6 +535,8 @@ impl Engine {
                 e @ (EngineError::ToolMissing { .. }
                 | EngineError::Timeout { .. }
                 | EngineError::ToolFailed { .. }
+                | EngineError::UnknownModel { .. }
+                | EngineError::ToolTooOld { .. }
                 | EngineError::BadOutput { .. }),
             ) => ProbeResult {
                 tool: ToolId::Other,
@@ -594,6 +596,10 @@ impl Engine {
                 true
             } else {
                 let result = self.entrance_test(contender.tool, Some(contender.model.clone()))?;
+                // The test may have found the name the tool accepts.
+                if let Some(accepted) = result.model {
+                    contender.model = accepted;
+                }
                 if let Some(problem) = result.problem {
                     contender.problem = Some(problem);
                 }
@@ -647,6 +653,8 @@ impl Engine {
                         | EngineError::ToolMissing { .. }
                         | EngineError::Timeout { .. }
                         | EngineError::ToolFailed { .. }
+                        | EngineError::UnknownModel { .. }
+                        | EngineError::ToolTooOld { .. }
                         | EngineError::BadOutput { .. }),
                     ) => contender.problem = Some(e.to_string()),
                     Err(e) => return Err(e),
@@ -718,11 +726,22 @@ impl Engine {
         let workdir = self.store.dir().join("probe");
         std::fs::create_dir_all(&workdir)?;
         let (named, service, profile) = self.reach(tool, model.clone())?;
-        let request = SessionRequest {
+        // A name the customer typed may be the maker's name for the model
+        // and not the one the tool accepts, so the tool's own way of
+        // writing it is tried when it turns the typed one away.
+        let typed = service.is_none() && profile.is_none();
+        let names: Vec<Option<String>> = match &named {
+            Some(name) if typed => tools::model_names(tool, name)
+                .into_iter()
+                .map(Some)
+                .collect(),
+            _ => vec![named],
+        };
+        let mut request = SessionRequest {
             prompt: interview::ENTRANCE_TEST.to_string(),
             role_card: None,
             workdir,
-            model: named,
+            model: None,
             write_access: false,
             service,
             profile,
@@ -730,7 +749,27 @@ impl Engine {
         };
 
         let started = std::time::Instant::now();
-        let outcome = (self.connectors)(tool).and_then(|c| c.run(&request));
+        let mut model = model;
+        let mut outcome = Err(EngineError::Rule("no model name to try".into()));
+        for (i, name) in names.iter().enumerate() {
+            request.model = name.clone();
+            outcome = (self.connectors)(tool).and_then(|c| c.run(&request));
+            let unknown = matches!(outcome, Err(EngineError::UnknownModel { .. }));
+            if !unknown {
+                // The tool took this name, so it is the one to keep.
+                if i > 0 {
+                    model = name.clone();
+                }
+                break;
+            }
+        }
+        if let Err(EngineError::UnknownModel { tool, .. }) = &outcome {
+            // Say the name the customer typed, not the last one tried.
+            outcome = Err(EngineError::UnknownModel {
+                tool: tool.clone(),
+                model: model.clone().unwrap_or_default(),
+            });
+        }
         let seconds = started.elapsed().as_secs_f64();
         let mut result = TestResult {
             tool,
@@ -742,6 +781,7 @@ impl Engine {
             seconds,
             usage: Usage::default(),
             problem: None,
+            needs_update: matches!(outcome, Err(EngineError::ToolTooOld { .. })),
         };
         match outcome {
             Ok(session) => {
@@ -756,6 +796,8 @@ impl Engine {
                 e @ (EngineError::ToolMissing { .. }
                 | EngineError::Timeout { .. }
                 | EngineError::ToolFailed { .. }
+                | EngineError::UnknownModel { .. }
+                | EngineError::ToolTooOld { .. }
                 | EngineError::BadOutput { .. }),
             ) => result.problem = Some(e.to_string()),
             Err(e) => return Err(e),
@@ -767,6 +809,12 @@ impl Engine {
         results.push(result.clone());
         self.store.save(INTERVIEWS, &results)?;
         Ok(result)
+    }
+
+    /// Opens a window that runs a tool's own update, for a tool that said
+    /// it is too old for a model.
+    pub fn open_update(&self, tool: ToolId) -> Result<tools::Opened> {
+        tools::signin::open_update(tool)
     }
 
     /// Opens a window that runs a tool's own sign-in. The customer signs
@@ -895,6 +943,8 @@ impl Engine {
                 | EngineError::ToolMissing { .. }
                 | EngineError::Timeout { .. }
                 | EngineError::ToolFailed { .. }
+                | EngineError::UnknownModel { .. }
+                | EngineError::ToolTooOld { .. }
                 | EngineError::BadOutput { .. }),
             ) => Ok(ProbeResult {
                 tool,
@@ -1481,6 +1531,24 @@ mod tests {
 
         fn run(&self, request: &SessionRequest) -> Result<SessionResult> {
             self.seen.lock().unwrap().push(request.clone());
+            // Like a real tool, the stand-in knows a model only the way
+            // the tool writes it, and one model needs a newer tool.
+            if let Some(model) = &request.model {
+                if model.contains(' ') {
+                    return Err(EngineError::UnknownModel {
+                        tool: self.tool.name().to_string(),
+                        model: model.clone(),
+                    });
+                }
+                if model == "claude-newest-9-9" {
+                    return Err(EngineError::ToolTooOld {
+                        tool: self.tool.name().to_string(),
+                        message:
+                            "Version 1.0 does not support this model; version 2.0 or newer is required"
+                                .into(),
+                    });
+                }
+            }
             if let Some(message) = &self.fail_with {
                 return Err(EngineError::ToolFailed {
                     tool: self.tool.name().to_string(),
@@ -1662,6 +1730,7 @@ mod tests {
             seconds: 1.0,
             usage: Usage::default(),
             problem: None,
+            needs_update: false,
         };
         f.engine.store.save(INTERVIEWS, &vec![passed]).unwrap();
         f.engine.finish_setup().unwrap();
@@ -1704,6 +1773,73 @@ mod tests {
         assert!(!f.seen.lock().unwrap()[1].write_access);
         f.engine.finish_setup().unwrap();
         assert_eq!(f.engine.entrance_results().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_typed_model_name_is_found_as_the_tool_writes_it() {
+        let f = fixture(None);
+        let result = f
+            .engine
+            .entrance_test(ToolId::ClaudeCode, Some("Frontier 5.2".into()))
+            .unwrap();
+        assert!(result.passed, "{:?}", result.problem);
+        // The result stands under the name the tool accepted.
+        assert_eq!(result.model.as_deref(), Some("claude-frontier-5-2"));
+        let asked: Vec<Option<String>> = f
+            .seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|r| r.model.clone())
+            .collect();
+        assert_eq!(
+            asked,
+            [
+                Some("Frontier 5.2".to_string()),
+                Some("claude-frontier-5-2".to_string())
+            ]
+        );
+        assert!(
+            f.engine
+                .passed_entrance_test(ToolId::ClaudeCode, Some("claude-frontier-5-2"))
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn a_tool_too_old_for_the_model_asks_for_an_update() {
+        let f = fixture(None);
+        let result = f
+            .engine
+            .entrance_test(ToolId::ClaudeCode, Some("Newest 9.9".into()))
+            .unwrap();
+        assert!(!result.passed);
+        assert!(result.needs_update);
+        assert_eq!(result.model.as_deref(), Some("claude-newest-9-9"));
+        assert_eq!(
+            result.problem.as_deref(),
+            Some(
+                "Version 1.0 does not support this model; version 2.0 or newer is required. Update Claude Code, then test again"
+            )
+        );
+    }
+
+    #[test]
+    fn a_model_name_no_spelling_fits_is_said_as_it_was_typed() {
+        let f = fixture(None);
+        // A tool that lists its models gets no second spelling.
+        let result = f
+            .engine
+            .entrance_test(ToolId::Codex, Some("No Such Model".into()))
+            .unwrap();
+        assert!(!result.passed && !result.needs_update);
+        assert_eq!(result.model.as_deref(), Some("No Such Model"));
+        assert_eq!(
+            result.problem.as_deref(),
+            Some(
+                "Codex does not know a model named No Such Model, or your plan does not include it"
+            )
+        );
     }
 
     fn with_service(f: &Fixture, key_variable: Option<&str>) {

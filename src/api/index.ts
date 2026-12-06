@@ -20,6 +20,7 @@ const desktop: Api = {
   keyState: (variable) => invoke("key_state", { variable }),
   openKeyEntry: (variable, service) => invoke("open_key_entry", { variable, service }),
   openInstall: (tool) => invoke("open_install", { tool }),
+  openUpdate: (tool) => invoke("open_update", { tool }),
   entranceTest: (tool, model) => invoke("entrance_test", { tool, model }),
   entranceResults: () => invoke("entrance_results"),
   findStrongest: (tool, model) => invoke("find_strongest", { tool, model }),

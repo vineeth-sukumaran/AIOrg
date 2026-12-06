@@ -40,6 +40,10 @@ pub struct TestResult {
     pub usage: Usage,
     /// Why there is no answer to score, when the tool did not give one.
     pub problem: Option<String>,
+    /// True when the tool said it is too old for the model. Updating the
+    /// tool is then the way on.
+    #[serde(default)]
+    pub needs_update: bool,
 }
 
 /// What the model is asked. The scoring below knows the answers.

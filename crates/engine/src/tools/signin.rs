@@ -122,6 +122,46 @@ pub fn install_command(id: ToolId) -> Option<String> {
     Some(format!("npm install -g {package}"))
 }
 
+/// The arguments of a tool's own update command, where it has one.
+/// Claude Code's help lists `update`, and its own message about a model it
+/// is too old for says to run it (seen with 2.1.104 on 6 December 2026).
+pub fn update_args(id: ToolId) -> Option<&'static [&'static str]> {
+    match id {
+        ToolId::ClaudeCode => Some(&["update"]),
+        ToolId::Codex | ToolId::Antigravity | ToolId::OpenCode | ToolId::Other => None,
+    }
+}
+
+/// Opens a window that runs the tool's own update, so the customer sees
+/// what happens.
+pub fn open_update(id: ToolId) -> Result<Opened> {
+    let args = update_args(id).ok_or_else(|| {
+        EngineError::Rule(format!(
+            "{} has no update command the app can run. Update it the way you installed it",
+            id.name()
+        ))
+    })?;
+    let located = find(id).ok_or_else(|| EngineError::ToolMissing {
+        tool: id.name().to_string(),
+    })?;
+    let by_hand = || {
+        EngineError::Rule(format!(
+            "the update window could not be opened. Open a terminal yourself and run: {} {}",
+            id.command(),
+            args.join(" ")
+        ))
+    };
+    let mut command = terminal_command(&format!("Update {}", id.name()), &located.path, args)
+        .ok_or_else(by_hand)?;
+    command.spawn().map_err(|_| by_hand())?;
+    Ok(Opened {
+        steps: format!(
+            "A window opens and {} updates itself. When it has finished, press a key in the window to close it.",
+            id.name()
+        ),
+    })
+}
+
 /// A window that was opened for the customer, with what to do in it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Opened {

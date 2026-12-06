@@ -20,6 +20,15 @@ pub enum EngineError {
     #[error("{tool} failed: {message}")]
     ToolFailed { tool: String, message: String },
 
+    /// The tool does not know the model it was asked for.
+    #[error("{tool} does not know a model named {model}, or your plan does not include it")]
+    UnknownModel { tool: String, model: String },
+
+    /// The tool has to be updated before it can run the model. The message
+    /// is the tool's own sentence about the versions.
+    #[error("{message}. Update {tool}, then test again")]
+    ToolTooOld { tool: String, message: String },
+
     #[error("could not understand the output of {tool}: {message}")]
     BadOutput { tool: String, message: String },
 

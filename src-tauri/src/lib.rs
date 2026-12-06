@@ -167,6 +167,15 @@ async fn open_key_entry(
 }
 
 #[tauri::command]
+async fn open_update(
+    engine: State<'_, Shared>,
+    tool: ToolId,
+) -> CommandResult<omniforge_engine::tools::Opened> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.open_update(tool)).await
+}
+
+#[tauri::command]
 async fn open_install(
     engine: State<'_, Shared>,
     tool: ToolId,
@@ -284,6 +293,7 @@ pub fn run() {
             key_state,
             open_key_entry,
             open_install,
+            open_update,
             entrance_test,
             entrance_results,
             profile_propose,

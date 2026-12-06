@@ -140,6 +140,22 @@ chosen or compared), the last step's list of what is still needed, and the
 product owner and plan screens. The app never sends the customer to a
 terminal unless the window could not be opened.
 
+## Model names and a tool that is too old
+
+Claude Code does not list its models, so the customer types one. They may
+type the maker's name ("Fable 5.2") where the tool takes its own spelling
+(`claude-fable-5-2`). `tools::model_names` gives the spellings to try, the
+typed one first, and the entrance test moves on to the next when the tool
+says it does not know the name (`EngineError::UnknownModel`). The result
+stands under the name the tool accepted, and the window puts that name in
+the field.
+
+A tool can also be too old for a model (`EngineError::ToolTooOld`, with the
+tool's own sentence about the versions). The entrance test then offers a
+button that runs the tool's own update in a window (`signin::open_update`,
+`claude update`), watches the tool's version and tests again by itself once
+it has changed.
+
 ## What the tools report
 
 Nothing about a plan is typed in or fixed in the app. `Connector::discover`

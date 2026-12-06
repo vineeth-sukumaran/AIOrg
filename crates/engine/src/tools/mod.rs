@@ -418,6 +418,15 @@ pub struct SessionResult {
     pub cost_usd: Option<f64>,
 }
 
+/// The names a tool might accept for a model name the customer typed, the
+/// typed one first. Only a tool that does not list its models needs this.
+pub fn model_names(tool: ToolId, typed: &str) -> Vec<String> {
+    match tool {
+        ToolId::ClaudeCode => claude::model_names(typed),
+        _ => vec![typed.trim().to_string()],
+    }
+}
+
 /// Runs sessions through one vendor tool.
 pub trait Connector: Send + Sync {
     fn tool(&self) -> ToolId;

@@ -42,6 +42,10 @@ Private and proprietary. See `LICENSE`.
      The model then takes a short entrance test that the app sets and
      scores itself; setup cannot finish without a pass. The test turns away
      models that cannot follow a strict form or keep to what was asked.
+     Where a tool does not list its models you type the model's name as
+     its maker writes it, and the test finds the name the tool accepts. A
+     tool that is too old for the model gets a button that runs its own
+     update; the model is then tested again without another click.
      The chosen model can then search the web for each maker's strongest
      model among those your tools offer and compare them blind: they
      answer one task, and the answers are marked without the marker

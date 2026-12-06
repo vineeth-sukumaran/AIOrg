@@ -79,7 +79,11 @@ impl Connector for ClaudeCode {
         match parse(&output.stdout) {
             Ok(result) => Ok(result),
             // The tool explained the failure itself; keep its words.
-            Err(e @ EngineError::ToolFailed { .. }) => Err(e),
+            Err(
+                e @ (EngineError::ToolFailed { .. }
+                | EngineError::UnknownModel { .. }
+                | EngineError::ToolTooOld { .. }),
+            ) => Err(e),
             Err(parse_error) if output.success() => Err(parse_error),
             Err(_) => Err(EngineError::ToolFailed {
                 tool: NAME.to_string(),
@@ -124,6 +128,95 @@ pub(crate) fn parse_auth_status(stdout: &str) -> Discovery {
         }
     }
     found
+}
+
+/// Turns the tool's own words about a failed run into the failure the
+/// app reports. Two failures get their own kind, because the app can do
+/// something about them: a model name the tool does not know, and a tool
+/// that is too old for the model.
+pub(crate) fn failure(text: &str) -> EngineError {
+    let text = text.trim();
+    if let Some(model) = unknown_model(text) {
+        return EngineError::UnknownModel {
+            tool: NAME.to_string(),
+            model,
+        };
+    }
+    // The service's answer arrives as "API Error: 400 {json}". Its own
+    // message is the part worth showing.
+    let said = text
+        .find('{')
+        .and_then(|at| serde_json::from_str::<Value>(&text[at..]).ok())
+        .and_then(|json| {
+            let error = json.get("error")?;
+            let message = error.get("message")?.as_str()?.to_string();
+            let code = error
+                .get("details")
+                .and_then(|d| d.get("error_code"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            Some((message, code))
+        });
+    let (message, code) = said.unwrap_or_else(|| (text.to_string(), String::new()));
+    if code.contains("version_too_old")
+        || (message.contains("does not support this model") && message.contains("is required"))
+    {
+        // Keep the sentence about the versions; the app says how to update.
+        let versions = message.split(". Run ").next().unwrap_or(&message);
+        return EngineError::ToolTooOld {
+            tool: NAME.to_string(),
+            message: versions.trim_end_matches('.').to_string(),
+        };
+    }
+    EngineError::ToolFailed {
+        tool: NAME.to_string(),
+        message: if message.is_empty() {
+            "the run ended with an error".to_string()
+        } else {
+            message
+        },
+    }
+}
+
+/// The model name in Claude Code's "There's an issue with the selected
+/// model (name). It may not exist or you may not have access to it."
+/// Seen with Claude Code 2.1.104 on 6 December 2026.
+fn unknown_model(text: &str) -> Option<String> {
+    let rest = text.split("issue with the selected model (").nth(1)?;
+    Some(rest.split(')').next()?.to_string())
+}
+
+/// The names Claude Code might accept for a model name as the customer
+/// typed it, the typed one first. Anthropic writes "Fable 5.2"; the tool
+/// takes `claude-fable-5-2`, or one lower-case word such as `opus` for the
+/// newest model of a family. From Anthropic's pages on choosing a model in
+/// Claude Code, read on 6 December 2026.
+pub(crate) fn model_names(typed: &str) -> Vec<String> {
+    let typed = typed.trim();
+    let mut names = vec![typed.to_string()];
+    let mut slug = String::new();
+    for c in typed.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let slug = slug.trim_end_matches('-');
+    let bare = slug.strip_prefix("claude-").unwrap_or(slug);
+    if bare.is_empty() {
+        return names;
+    }
+    let full = if bare.contains('-') {
+        format!("claude-{bare}")
+    } else {
+        bare.to_string()
+    };
+    if !names.contains(&full) {
+        names.push(full);
+    }
+    names
 }
 
 /// The command-line arguments for one session.
@@ -176,14 +269,7 @@ pub(crate) fn parse(stdout: &str) -> Result<SessionResult> {
         .to_string();
 
     if result.get("is_error").and_then(Value::as_bool) == Some(true) {
-        return Err(EngineError::ToolFailed {
-            tool: NAME.to_string(),
-            message: if text.is_empty() {
-                "the run ended with an error".to_string()
-            } else {
-                text
-            },
-        });
+        return Err(failure(&text));
     }
     if result.get("result").is_none() {
         return Err(bad("the result has no text"));
@@ -306,6 +392,55 @@ mod tests {
             r#"{"type":"result","is_error":true,"result":"Not signed in. Run claude to sign in."}"#;
         let err = parse(failed).unwrap_err().to_string();
         assert!(err.contains("Not signed in"), "{err}");
+    }
+
+    #[test]
+    fn a_model_name_the_tool_does_not_know_is_its_own_failure() {
+        // As Claude Code 2.1.104 printed it for --model "Fable 5.2".
+        let failed = r#"{"type":"result","is_error":true,"result":"There's an issue with the selected model (Fable 5.2). It may not exist or you may not have access to it. Run --model to pick a different model."}"#;
+        let err = parse(failed).unwrap_err();
+        assert!(
+            matches!(&err, EngineError::UnknownModel { model, .. } if model == "Fable 5.2"),
+            "{err:?}"
+        );
+        assert_eq!(
+            err.to_string(),
+            "Claude Code does not know a model named Fable 5.2, or your plan does not include it"
+        );
+    }
+
+    #[test]
+    fn a_tool_too_old_for_the_model_says_which_versions() {
+        // As Claude Code 2.1.104 printed it for --model claude-fable-5-2.
+        let failed = r#"{"type":"result","is_error":true,"result":"API Error: 400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Claude Code 2.1.104 does not support this model; version 2.1.290 or newer is required. Run 'claude update', or update the Claude desktop app, then try again.\",\"details\":{\"error_code\":\"claude_code_version_too_old\"}},\"request_id\":\"req_1\"}"}"#;
+        let err = parse(failed).unwrap_err();
+        assert!(matches!(err, EngineError::ToolTooOld { .. }), "{err:?}");
+        assert_eq!(
+            err.to_string(),
+            "Claude Code 2.1.104 does not support this model; version 2.1.290 or newer is required. Update Claude Code, then test again"
+        );
+    }
+
+    #[test]
+    fn another_answer_from_the_service_keeps_only_its_message() {
+        let failed = r#"{"type":"result","is_error":true,"result":"API Error: 429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"Too many requests\"}}"}"#;
+        assert_eq!(
+            parse(failed).unwrap_err().to_string(),
+            "Claude Code failed: Too many requests"
+        );
+    }
+
+    #[test]
+    fn a_typed_model_name_is_tried_as_typed_and_then_as_the_tool_writes_it() {
+        assert_eq!(model_names("Fable 5.2"), ["Fable 5.2", "claude-fable-5-2"]);
+        assert_eq!(
+            model_names(" Claude Opus 5.5 "),
+            ["Claude Opus 5.5", "claude-opus-5-5"]
+        );
+        assert_eq!(model_names("Opus"), ["Opus", "opus"]);
+        // Already as the tool writes it: nothing else to try.
+        assert_eq!(model_names("claude-fable-5-2"), ["claude-fable-5-2"]);
+        assert_eq!(model_names("opus"), ["opus"]);
     }
 
     #[test]
