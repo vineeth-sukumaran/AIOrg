@@ -36,7 +36,7 @@ nothing in this repository depends on it.
 | `knowledge` | Knowledge claims and the trust ladder, with recall when a claim is withdrawn. |
 | `setup` | The customer's setup choices and what is still missing. |
 | `budget` | A record of what each session used. |
-| `cost` | What a session costs on each kind of account (subscription allowance, prepaid credits, billed per use, local), how each figure is known, and the rule that chooses the account and model for a seat: what is already paid for first, then per use within the customer's money budget. Not yet driven by the app. |
+| `cost` | What a session costs on each kind of account (subscription allowance, prepaid credits, billed per use, local), how each figure is known, and the rule that chooses the account and model for a seat: what is already paid for first, then per use within the customer's money budget. It also learns a subscription's size by setting tokens used against the percentage the tool reports, turns its fee into a price per token, and works out the plans to offer for the remaining work (as it is, or faster with a per-use service alongside). Not yet driven by the app. |
 | `chat` | The conversation with the product owner. |
 | `plan` | The plan the product owner drafts: features and acceptance examples with ids, rollout stages, rules and the industry proposal. Reads the product owner's answer, holds the customer's three approvals, and writes the record pages. |
 | `repo` | Keeps records in the product's repository: makes the workspace a copy of it, commits exactly the record files with the customer's Git identity, and sends them with the customer's Git sign-in. |

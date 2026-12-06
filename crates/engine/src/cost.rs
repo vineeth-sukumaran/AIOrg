@@ -244,6 +244,124 @@ pub fn not_chosen(candidates: &[Candidate], money_left: f64) -> Vec<(String, Str
         .collect()
 }
 
+/// How many points a subscription's reported percentage must have moved
+/// before its size counts as known rather than guessed. Tools report whole
+/// points, so a smaller movement is mostly rounding.
+pub const RELIABLE_POINTS: f64 = 5.0;
+
+/// Learns how many tokens a subscription's allowance holds, by setting the
+/// tokens the engine used against the percentage the tool reports. What
+/// the customer uses themselves in the same time moves the percentage as
+/// well, so the result is a lower bound of the allowance's size.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AllowanceTracker {
+    /// Tokens used in the sessions counted so far.
+    pub tokens: u64,
+    /// Percentage points of the allowance those sessions used.
+    pub points: f64,
+    /// How many sessions were counted.
+    pub sessions: u32,
+}
+
+impl AllowanceTracker {
+    /// Counts one session. A session during which the allowance started
+    /// again says nothing and is left out.
+    pub fn add(&mut self, usage: &Usage, left_before: f64, left_after: f64) {
+        if left_after > left_before {
+            return;
+        }
+        self.tokens += usage.input_tokens + usage.output_tokens;
+        self.points += left_before - left_after;
+        self.sessions += 1;
+    }
+
+    /// Tokens in the whole allowance window. `Measured` once the
+    /// percentage has moved enough, `Estimated` before that, and nothing
+    /// while it has not moved at all.
+    pub fn window_tokens(&self) -> Option<Amount> {
+        (self.points > 0.0).then(|| Amount {
+            value: self.tokens as f64 / self.points * 100.0,
+            basis: if self.points >= RELIABLE_POINTS {
+                Basis::Measured
+            } else {
+                Basis::Estimated
+            },
+        })
+    }
+}
+
+/// Tokens a subscription allows in a month of 30 days, from the size of
+/// one allowance window and how long the window lasts.
+pub fn tokens_per_month(window_tokens: f64, window_minutes: f64) -> f64 {
+    window_tokens * (30.0 * 24.0 * 60.0) / window_minutes
+}
+
+/// What a million tokens cost on a subscription: its monthly fee spread
+/// over the tokens it really allows in a month.
+pub fn subscription_price_per_million(fee_per_month: f64, tokens_per_month: f64) -> f64 {
+    fee_per_month / tokens_per_month * 1_000_000.0
+}
+
+/// One way to get the remaining work done, for the customer to choose.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Plan {
+    pub name: String,
+    pub days: f64,
+    /// Money spent on top of what is already paid for.
+    pub extra_money: f64,
+    /// The least certain figure the plan rests on.
+    pub basis: Basis,
+}
+
+/// What the accounts already paid for can do in a day.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Paid {
+    pub tokens_per_day: Amount,
+}
+
+/// A service billed per use that could take over part of the work.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PerUse {
+    pub name: String,
+    pub price_per_million: Amount,
+    /// Limited by how many seats may run at the same time.
+    pub tokens_per_day: f64,
+}
+
+/// The plans to offer for the work that is left: as it is, on what is
+/// already paid for, and one faster plan for each per-use service that
+/// runs alongside. Nothing is offered while the figures are missing.
+pub fn plans(work_tokens: Amount, paid: Option<Paid>, per_use: &[PerUse]) -> Vec<Plan> {
+    let mut offered = Vec::new();
+    let paid_rate = paid.map_or(0.0, |p| p.tokens_per_day.value);
+    let paid_basis = paid.map_or(work_tokens.basis, |p| p.tokens_per_day.basis);
+    if paid_rate > 0.0 {
+        offered.push(Plan {
+            name: "As it is, on what you already pay for".to_string(),
+            days: work_tokens.value / paid_rate,
+            extra_money: 0.0,
+            basis: work_tokens.basis.max(paid_basis),
+        });
+    }
+    for service in per_use {
+        if service.tokens_per_day <= 0.0 {
+            continue;
+        }
+        let days = work_tokens.value / (paid_rate + service.tokens_per_day);
+        let bought = service.tokens_per_day * days;
+        offered.push(Plan {
+            name: format!("Faster, with {} alongside", service.name),
+            days,
+            extra_money: bought / 1_000_000.0 * service.price_per_million.value,
+            basis: work_tokens
+                .basis
+                .max(paid_basis)
+                .max(service.price_per_million.basis),
+        });
+    }
+    offered
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -442,5 +560,73 @@ mod tests {
         let choice = choose(&list, 0.0).unwrap();
         assert_eq!(list[choice.index].name, "Local, Big");
         assert!(choice.why.contains("at no charge"));
+    }
+
+    #[test]
+    fn a_subscription_shows_its_size_once_the_percentage_has_moved() {
+        let mut tracker = AllowanceTracker::default();
+        assert_eq!(tracker.window_tokens(), None);
+
+        // One point for two million tokens: a first guess.
+        tracker.add(&usage(1_900_000, 0, 100_000), 92.0, 91.0);
+        let guess = tracker.window_tokens().unwrap();
+        assert_eq!(guess.value, 200_000_000.0);
+        assert_eq!(guess.basis, Basis::Estimated);
+
+        // The allowance started again during this session: not counted.
+        tracker.add(&usage(500_000, 0, 0), 2.0, 100.0);
+        assert_eq!(tracker.sessions, 1);
+
+        // Five points in all: now it counts as measured.
+        tracker.add(&usage(7_600_000, 0, 400_000), 91.0, 87.0);
+        let known = tracker.window_tokens().unwrap();
+        assert_eq!(known.value, 200_000_000.0);
+        assert_eq!(known.basis, Basis::Measured);
+    }
+
+    #[test]
+    fn a_subscription_has_a_price_per_token() {
+        // A weekly allowance of 200 million tokens.
+        let month = tokens_per_month(200_000_000.0, 7.0 * 24.0 * 60.0);
+        assert!((month - 857_142_857.0).abs() < 1.0);
+        // For a fee of 20 a month that is about 0.023 per million.
+        let price = subscription_price_per_million(20.0, month);
+        assert!((price - 0.02333).abs() < 0.0001);
+    }
+
+    #[test]
+    fn the_customer_is_offered_the_slow_free_plan_and_faster_paid_ones() {
+        let work = Amount {
+            value: 300_000_000.0,
+            basis: Basis::Estimated,
+        };
+        let paid = Paid {
+            tokens_per_day: Amount {
+                value: 30_000_000.0,
+                basis: Basis::Measured,
+            },
+        };
+        let router = PerUse {
+            name: "Router, Large".into(),
+            price_per_million: Amount {
+                value: 3.0,
+                basis: Basis::PriceList,
+            },
+            tokens_per_day: 70_000_000.0,
+        };
+        let offered = plans(work, Some(paid), std::slice::from_ref(&router));
+        assert_eq!(offered.len(), 2);
+        assert_eq!(offered[0].days, 10.0);
+        assert_eq!(offered[0].extra_money, 0.0);
+        assert_eq!(offered[0].basis, Basis::Estimated);
+        // Together 100 million a day: 3 days, of which 210 million bought.
+        assert_eq!(offered[1].name, "Faster, with Router, Large alongside");
+        assert_eq!(offered[1].days, 3.0);
+        assert!((offered[1].extra_money - 630.0).abs() < 1e-6);
+
+        // With nothing paid for, only the per-use plan is offered; with no
+        // figures, none.
+        assert_eq!(plans(work, None, &[router]).len(), 1);
+        assert!(plans(work, None, &[]).is_empty());
     }
 }
