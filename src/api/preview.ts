@@ -38,6 +38,8 @@ const tools: ToolInfo[] = [
     version: "0.0.0 (sample)",
     install_hint: "Install Claude Code, run claude once and sign in.",
     sign_in_command: "claude auth login --claudeai",
+    install_command: null,
+    install_page: "https://code.claude.com/docs/en/setup",
   },
   {
     id: "Codex",
@@ -51,6 +53,8 @@ const tools: ToolInfo[] = [
     install_hint:
       "Install the Codex command-line tool or the ChatGPT extension for your editor, and sign in.",
     sign_in_command: '"/home/sample/.vscode/extensions/openai.chatgpt-0.0.0/bin/linux-x86_64/codex" login',
+    install_command: null,
+    install_page: "https://developers.openai.com/codex",
   },
   {
     id: "Antigravity",
@@ -64,6 +68,8 @@ const tools: ToolInfo[] = [
     install_hint:
       "Install the Antigravity command-line tool (agy), run it once and sign in with Google.",
     sign_in_command: null,
+    install_command: null,
+    install_page: "https://antigravity.google/download",
   },
   {
     id: "OpenCode",
@@ -77,6 +83,8 @@ const tools: ToolInfo[] = [
     install_hint:
       "Install OpenCode, for example with: npm install -g opencode-ai. It needs no account.",
     sign_in_command: null,
+    install_command: "npm install -g opencode-ai",
+    install_page: "https://opencode.ai/docs",
   },
 ];
 
@@ -420,7 +428,11 @@ export const preview: Api = {
     return structuredClone(result);
   },
   entranceResults: async () => structuredClone(tested),
-  keyVariableSet: async () => true,
+  keyState: async () => ({ in_app: true, saved: true }),
+  openKeyEntry: async () => ({ steps: "A window opens. Paste the key there and press Enter." }),
+  openInstall: async (tool) => ({
+    steps: `A window opens and installs ${tool}. When it has finished, close it and choose Look again.`,
+  }),
   probeTool: async (tool) => {
     await wait(900);
     const info = tools.find((t) => t.id === tool);

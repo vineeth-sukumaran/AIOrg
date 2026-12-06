@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{EngineError, Result};
 
 pub use discovery::{Discovery, Limit, ModelInfo};
-pub use signin::SignIn;
+pub use signin::{KeyState, Opened, SignIn};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ToolId {
@@ -111,6 +111,11 @@ pub struct ToolInfo {
     pub install_hint: String,
     /// The tool's own sign-in command, as the customer would type it.
     pub sign_in_command: Option<String>,
+    /// The maker's command that installs the tool, when the app can run it
+    /// on this PC for the customer.
+    pub install_command: Option<String>,
+    /// The maker's own page on installing the tool.
+    pub install_page: String,
 }
 
 /// Finds a tool's program: first on the PATH, then in the places vendors
@@ -306,6 +311,8 @@ pub fn detect(id: ToolId) -> ToolInfo {
         found_in: located.and_then(|l| l.found_in),
         version: version.filter(|v| !v.is_empty()),
         install_hint: id.install_hint().to_string(),
+        install_command: signin::install_command(id),
+        install_page: signin::install_page(id).to_string(),
     }
 }
 

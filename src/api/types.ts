@@ -20,6 +20,10 @@ export interface ToolInfo {
   install_hint: string;
   /** The tool's own sign-in command, as it would be typed. */
   sign_in_command: string | null;
+  /** The maker's install command, when the app can run it on this PC. */
+  install_command: string | null;
+  /** The maker's own page on installing the tool. */
+  install_page: string;
 }
 
 /** A sign-in window that was opened. */
@@ -39,6 +43,19 @@ export interface PlanSetup {
 export interface ProductOwnerChoice {
   tool: ToolId;
   model: string | null;
+}
+
+/** Whether a service's key exists. The app never knows the key itself. */
+export interface KeyState {
+  /** Set for this app, so a tool it starts can read it. */
+  in_app: boolean;
+  /** Saved for the customer's account; the app must be reopened to use it. */
+  saved: boolean;
+}
+
+/** A window that was opened for the customer, with what to do in it. */
+export interface Opened {
+  steps: string;
 }
 
 /** How an account is paid for. */
@@ -357,8 +374,12 @@ export interface Api {
   newRepositoryLink(product: string): Promise<NewRepositoryLink>;
   checkRepository(address: string): Promise<RepositoryCheck>;
   probeTool(tool: ToolId, model: string | null): Promise<ProbeResult>;
-  /** Whether the variable holding a service's key exists for the app. */
-  keyVariableSet(variable: string): Promise<boolean>;
+  /** Whether the variable holding a service's key exists. */
+  keyState(variable: string): Promise<KeyState>;
+  /** Opens a window where the customer enters a service's key. */
+  openKeyEntry(variable: string, service: string): Promise<Opened>;
+  /** Opens a window that installs a tool with its maker's command. */
+  openInstall(tool: ToolId): Promise<Opened>;
   /** Gives a model the entrance test. This runs one session of the tool. */
   entranceTest(tool: ToolId, model: string | null): Promise<TestResult>;
   entranceResults(): Promise<TestResult[]>;

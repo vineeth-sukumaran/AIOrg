@@ -110,9 +110,31 @@ async fn entrance_results(
 }
 
 #[tauri::command]
-async fn key_variable_set(engine: State<'_, Shared>, variable: String) -> CommandResult<bool> {
+async fn key_state(
+    engine: State<'_, Shared>,
+    variable: String,
+) -> CommandResult<aiorg_engine::tools::KeyState> {
     let engine = engine.inner().clone();
-    off_thread(move || Ok(engine.key_variable_set(&variable))).await
+    off_thread(move || Ok(engine.key_state(&variable))).await
+}
+
+#[tauri::command]
+async fn open_key_entry(
+    engine: State<'_, Shared>,
+    variable: String,
+    service: String,
+) -> CommandResult<aiorg_engine::tools::Opened> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.open_key_entry(&variable, &service)).await
+}
+
+#[tauri::command]
+async fn open_install(
+    engine: State<'_, Shared>,
+    tool: ToolId,
+) -> CommandResult<aiorg_engine::tools::Opened> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.open_install(tool)).await
 }
 
 #[tauri::command]
@@ -221,7 +243,9 @@ pub fn run() {
             new_repository_link,
             check_repository,
             probe_tool,
-            key_variable_set,
+            key_state,
+            open_key_entry,
+            open_install,
             entrance_test,
             entrance_results,
             open_sign_in,

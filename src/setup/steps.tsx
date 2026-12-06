@@ -1,6 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
-import { CARRIERS, api, TOOL_NAMES } from "../api";
+import { CARRIERS, api, TOOL_NAMES, errorText } from "../api";
 import type { Discovery, ToolId, ToolInfo } from "../api";
 import { count, limitText, plural, usageText } from "../format";
 import { RepositoryGuide } from "./RepositoryGuide";
@@ -124,13 +124,52 @@ export function ConnectStep({
 }
 
 function ToolFound({ tool }: { tool: ToolInfo }) {
-  if (!tool.installed)
+  const [steps, setSteps] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  if (!tool.installed) {
+    const install = async () => {
+      setProblem(null);
+      try {
+        setSteps((await (await api()).openInstall(tool.id)).steps);
+      } catch (e) {
+        setProblem(errorText(e));
+      }
+    };
     return (
-      <span className="status soft small">
-        <span className="dot" />
-        <span>Not found on this PC. {tool.install_hint} Then look again.</span>
-      </span>
+      <div className="stack tight">
+        <span className="status soft small">
+          <span className="dot" />
+          <span>Not found on this PC.</span>
+        </span>
+        <div className="row">
+          {tool.install_command && (
+            <button className="btn" onClick={() => void install()}>
+              Install {tool.name}
+            </button>
+          )}
+          <button
+            className="btn quiet"
+            onClick={() => void api().then((a) => a.openExternal(tool.install_page))}
+          >
+            Open its install page
+          </button>
+        </div>
+        {tool.install_command && !steps && (
+          <span className="soft small">
+            Install runs the maker's own command in a window you can watch:{" "}
+            <code>{tool.install_command}</code>
+          </span>
+        )}
+        {steps && <span className="small">{steps}</span>}
+        {problem && (
+          <span className="status bad small" role="alert">
+            <span className="dot bad" />
+            <span>{problem}</span>
+          </span>
+        )}
+      </div>
     );
+  }
   return (
     <span className="status small">
       <span className="dot ok" />

@@ -91,6 +91,192 @@ pub fn open_sign_in(id: ToolId) -> Result<SignIn> {
     })
 }
 
+/// The npm package that installs a tool, by its maker's documentation,
+/// read on 6 December 2026. Antigravity has no such package.
+fn npm_package(id: ToolId) -> Option<&'static str> {
+    match id {
+        ToolId::ClaudeCode => Some("@anthropic-ai/claude-code"),
+        ToolId::Codex => Some("@openai/codex"),
+        ToolId::OpenCode => Some("opencode-ai"),
+        ToolId::Antigravity => None,
+    }
+}
+
+/// The maker's own page on installing the tool.
+pub fn install_page(id: ToolId) -> &'static str {
+    match id {
+        ToolId::ClaudeCode => "https://code.claude.com/docs/en/setup",
+        ToolId::Codex => "https://developers.openai.com/codex",
+        ToolId::Antigravity => "https://antigravity.google/download",
+        ToolId::OpenCode => "https://opencode.ai/docs",
+    }
+}
+
+/// The command that installs the tool, if this PC has what it needs
+/// (npm). Shown to the customer before it is run.
+pub fn install_command(id: ToolId) -> Option<String> {
+    let package = npm_package(id)?;
+    which::which("npm").ok()?;
+    Some(format!("npm install -g {package}"))
+}
+
+/// A window that was opened for the customer, with what to do in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Opened {
+    pub steps: String,
+}
+
+/// Opens a window that runs the maker's install command, so the customer
+/// sees what happens and can answer anything it asks.
+pub fn open_install(id: ToolId) -> Result<Opened> {
+    let package = npm_package(id).ok_or_else(|| {
+        EngineError::Rule(format!(
+            "{} has no install command the app can run. Use its download page",
+            id.name()
+        ))
+    })?;
+    let npm = which::which("npm").map_err(|_| {
+        EngineError::Rule(format!(
+            "npm is not on this PC, so {} cannot be installed from here. Use its download page",
+            id.name()
+        ))
+    })?;
+    let by_hand = || {
+        EngineError::Rule(format!(
+            "the install window could not be opened. Open a terminal yourself and run: npm install -g {package}"
+        ))
+    };
+    let mut command = terminal_command(
+        &format!("Install {}", id.name()),
+        &npm,
+        &["install", "-g", package],
+    )
+    .ok_or_else(by_hand)?;
+    command.spawn().map_err(|_| by_hand())?;
+    Ok(Opened {
+        steps: format!(
+            "A window opens and installs {}. When it has finished, close it and choose Look again.",
+            id.name()
+        ),
+    })
+}
+
+/// Where the key for a service is, as far as the app may know: only
+/// whether it exists, never what it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyState {
+    /// The variable is set for this app, so a tool it starts can read it.
+    pub in_app: bool,
+    /// The variable is saved for the customer's account on this PC. When
+    /// it is saved but not yet set for the app, the app has to be reopened.
+    pub saved: bool,
+}
+
+fn is_variable_name(name: &str) -> bool {
+    name.chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Whether the variable that holds a service's key exists. The value is
+/// never read: on Windows the system is asked for a yes or no.
+pub fn key_state(variable: &str) -> KeyState {
+    let variable = variable.trim();
+    let in_app = std::env::var_os(variable).is_some();
+    let saved = in_app || (is_variable_name(variable) && saved_for_account(variable));
+    KeyState { in_app, saved }
+}
+
+#[cfg(windows)]
+fn saved_for_account(variable: &str) -> bool {
+    let script = format!("[bool][Environment]::GetEnvironmentVariable('{variable}','User')");
+    which::which("powershell")
+        .ok()
+        .and_then(|powershell| {
+            super::process::run(
+                &powershell,
+                &["-NoProfile".to_string(), "-Command".to_string(), script],
+                None,
+                &[],
+                None,
+                std::time::Duration::from_secs(20),
+            )
+            .ok()?
+        })
+        .is_some_and(|out| out.stdout.trim().eq_ignore_ascii_case("true"))
+}
+
+#[cfg(not(windows))]
+fn saved_for_account(_variable: &str) -> bool {
+    // There is no one place on Linux where an account's variables are kept.
+    false
+}
+
+#[cfg(any(windows, test))]
+/// The PowerShell that asks for a key without showing it and saves it in
+/// the customer's Windows account. The key goes from the customer to
+/// Windows; the app is not in between.
+pub(crate) fn key_entry_script(variable: &str, service: &str) -> String {
+    let service: String = service
+        .chars()
+        .filter(|c| c.is_alphanumeric() || " .-_".contains(*c))
+        .collect();
+    format!(
+        "Write-Host 'Paste the key for {service} and press Enter. It is not shown while you type.'\r\n\
+         $secure = Read-Host -AsSecureString\r\n\
+         $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))\r\n\
+         if ($plain) {{ [Environment]::SetEnvironmentVariable('{variable}', $plain, 'User'); Write-Host 'Saved for your Windows account. Close AIOrg and open it again so it can be used.' }} else {{ Write-Host 'Nothing was entered, so nothing was saved.' }}\r\n"
+    )
+}
+
+/// Opens a window that asks for a service's key and saves it under the
+/// variable's name in the customer's account.
+pub fn open_key_entry(variable: &str, service: &str) -> Result<Opened> {
+    let variable = variable.trim();
+    if !is_variable_name(variable) {
+        return Err(EngineError::Rule(
+            "the variable for the key may hold letters, digits and _ only".into(),
+        ));
+    }
+    open_key_window(variable, service)
+}
+
+#[cfg(windows)]
+fn open_key_window(variable: &str, service: &str) -> Result<Opened> {
+    use base64::Engine as _;
+    let by_hand = || {
+        EngineError::Rule(format!(
+            "the window for the key could not be opened. Open a terminal yourself and run: setx {variable} \"your key\""
+        ))
+    };
+    let powershell = which::which("powershell").map_err(|_| by_hand())?;
+    // PowerShell takes a whole script as base64 of its UTF-16 text, which
+    // needs no quoting on the way through cmd.exe.
+    let utf16: Vec<u8> = key_entry_script(variable, service)
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(utf16);
+    let mut command = terminal_command(
+        "Enter the key",
+        &powershell,
+        &["-NoProfile", "-EncodedCommand", &encoded],
+    )
+    .ok_or_else(by_hand)?;
+    command.spawn().map_err(|_| by_hand())?;
+    Ok(Opened {
+        steps: "A window opens. Paste the key there and press Enter. Then close AIOrg and open it again so the key can be used.".to_string(),
+    })
+}
+
+#[cfg(not(windows))]
+fn open_key_window(variable: &str, _service: &str) -> Result<Opened> {
+    Err(EngineError::Rule(format!(
+        "on Linux the key is set by hand. Add this line to your shell profile, sign in again and open AIOrg again: export {variable}=\"your key\""
+    )))
+}
+
 #[cfg(any(windows, test))]
 /// The command line for `cmd.exe` that shows a title, runs the program and
 /// then waits for a key, so the customer can read how it ended. `None` if
@@ -148,6 +334,38 @@ fn terminal_command(_title: &str, program: &Path, args: &[&str]) -> Option<Comma
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn every_tool_has_an_install_page_and_only_packaged_ones_a_command() {
+        for id in ToolId::ALL {
+            assert!(install_page(id).starts_with("https://"), "{}", id.name());
+        }
+        assert_eq!(npm_package(ToolId::OpenCode), Some("opencode-ai"));
+        assert_eq!(npm_package(ToolId::Antigravity), None);
+        let refused = open_install(ToolId::Antigravity).unwrap_err().to_string();
+        assert!(refused.contains("Use its download page"), "{refused}");
+    }
+
+    #[test]
+    fn a_key_is_known_only_by_whether_its_variable_exists() {
+        // PATH is set wherever tests run.
+        assert!(key_state("PATH").in_app);
+        assert!(key_state("PATH").saved);
+        let none = key_state("AIORG_NO_SUCH_VARIABLE");
+        assert!(!none.in_app);
+        // Something that is not a variable's name is never looked up.
+        assert!(!key_state("x'); Remove-Item y; ('").saved);
+        assert!(open_key_entry("sk-secret-123", "Service").is_err());
+    }
+
+    #[test]
+    fn the_key_window_saves_under_the_variable_and_shows_nothing() {
+        let script = key_entry_script("ROUTER_KEY", "Open 'Router' & co");
+        assert!(script.contains("Read-Host -AsSecureString"));
+        assert!(script.contains("SetEnvironmentVariable('ROUTER_KEY', $plain, 'User')"));
+        // The service's name cannot break out of its quotes.
+        assert!(script.contains("the key for Open Router  co and"));
+    }
 
     #[test]
     fn claude_code_signs_in_with_the_subscription() {

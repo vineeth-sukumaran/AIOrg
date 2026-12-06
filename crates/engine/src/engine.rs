@@ -263,6 +263,22 @@ impl Engine {
         std::env::var_os(variable.trim()).is_some()
     }
 
+    /// Whether a service's key exists, for the app and for the account.
+    pub fn key_state(&self, variable: &str) -> tools::KeyState {
+        tools::signin::key_state(variable)
+    }
+
+    /// Opens a window where the customer enters a service's key. The key
+    /// goes to their account on this PC, not through the app.
+    pub fn open_key_entry(&self, variable: &str, service: &str) -> Result<tools::Opened> {
+        tools::signin::open_key_entry(variable, service)
+    }
+
+    /// Opens a window that installs a tool with its maker's own command.
+    pub fn open_install(&self, tool: ToolId) -> Result<tools::Opened> {
+        tools::signin::open_install(tool)
+    }
+
     /// Turns a chosen model into what the tool is given: the model's own
     /// name and, for a model of a service the customer added, how the tool
     /// reaches that service.

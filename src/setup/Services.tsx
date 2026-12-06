@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { api, errorText, TOOL_NAMES } from "../api";
-import type { Billing, ProbeResult, Service, ToolId } from "../api";
-
-const onWindows = navigator.userAgent.includes("Windows");
+import type { Billing, KeyState, ProbeResult, Service, ToolId } from "../api";
 
 /** Starts a sentence the engine wrote in lower case with a capital. */
 const sentence = (s: string) => (s.charAt(0).toUpperCase() + s.slice(1)).replace(/\.$/, "");
@@ -209,19 +207,31 @@ function ServiceRow({
   carriers: ToolId[];
   onRemove: () => void;
 }) {
-  const [keySet, setKeySet] = useState<boolean | null>(null);
+  const [key, setKey] = useState<KeyState | null>(null);
+  const [keySteps, setKeySteps] = useState<string | null>(null);
   /** The model and tool being tested now, as "model via tool". */
   const [testing, setTesting] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, ProbeResult | string>>({});
   const variable = service.key_variable;
 
-  useEffect(() => {
+  const checkKey = () => {
     if (!variable) return;
     void api()
-      .then((a) => a.keyVariableSet(variable))
-      .then(setKeySet)
-      .catch(() => setKeySet(null));
-  }, [variable]);
+      .then((a) => a.keyState(variable))
+      .then(setKey)
+      .catch(() => setKey(null));
+  };
+  useEffect(checkKey, [variable]);
+
+  const enterKey = async () => {
+    if (!variable) return;
+    try {
+      setKeySteps((await (await api()).openKeyEntry(variable, service.name)).steps);
+    } catch (e) {
+      // Where no window can be opened, the engine says how to do it by hand.
+      setKeySteps(sentence(errorText(e)) + ".");
+    }
+  };
 
   const test = async (model: string, tool: ToolId) => {
     const which = `${model} via ${tool}`;
@@ -244,31 +254,38 @@ function ServiceRow({
         </button>
       </div>
       <span className="soft small">{service.base_url}</span>
-      {variable && keySet === false && (
+      {variable && key && !key.saved && (
         <div className="stack tight">
           <span className="status bad">
             <span className="dot bad" />
-            <span>
-              The variable {variable} is not set for AIOrg, so no tool has a
-              key for this service.
-            </span>
+            <span>No key yet. It goes in the variable {variable} on this PC.</span>
           </span>
-          <p className="small">
-            {onWindows ? (
-              <>
-                Open a terminal and run <code>setx {variable} "your key"</code>,
-                then close AIOrg and open it again.
-              </>
-            ) : (
-              <>
-                Add <code>export {variable}="your key"</code> to your shell
-                profile, sign in again, then open AIOrg again.
-              </>
-            )}
-          </p>
+          <div className="row">
+            <button className="btn primary" onClick={() => void enterKey()}>
+              Enter the key
+            </button>
+            <button className="btn quiet" onClick={checkKey}>
+              Check again
+            </button>
+          </div>
+          {keySteps && <p className="small">{keySteps}</p>}
+          {!keySteps && (
+            <span className="soft small">
+              A window opens where you paste the key. It is saved to your
+              account on this PC and does not pass through AIOrg.
+            </span>
+          )}
         </div>
       )}
-      {variable && keySet && (
+      {variable && key && key.saved && !key.in_app && (
+        <span className="status">
+          <span className="dot busy" />
+          <span>
+            The key is saved. Close AIOrg and open it again so it can be used.
+          </span>
+        </span>
+      )}
+      {variable && key?.in_app && (
         <span className="status">
           <span className="dot ok" />
           The variable {variable} is set.
