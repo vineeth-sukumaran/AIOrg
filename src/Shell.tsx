@@ -4,6 +4,7 @@ import { api, errorText } from "./api";
 import type { AppInfo, SetupState, Snapshot } from "./api";
 import { repoName, toolAndModel } from "./format";
 import { Mark } from "./Mark";
+import { ToolUpdate, useUpdates } from "./ToolUpdate";
 import { Changes } from "./screens/Changes";
 import { Organisation } from "./screens/Organisation";
 import { OwnerChat } from "./screens/OwnerChat";
@@ -58,6 +59,8 @@ export function Shell(props: { setup: SetupState; onChangeSetup: () => void }) {
   const ownerWork =
     snapshot?.seats.find((s) => s.role === "ProductOwner")?.working_on ?? null;
 
+  const { updates, refresh: refreshUpdates } = useUpdates();
+
   let body;
   if (screen === "owner") {
     body = (
@@ -92,7 +95,13 @@ export function Shell(props: { setup: SetupState; onChangeSetup: () => void }) {
     body = <Changes snapshot={snapshot} onAdded={() => void refresh()} />;
   } else {
     body = (
-      <Settings setup={props.setup} info={info} onChangeSetup={props.onChangeSetup} />
+      <Settings
+        setup={props.setup}
+        info={info}
+        updates={updates}
+        onUpdated={refreshUpdates}
+        onChangeSetup={props.onChangeSetup}
+      />
     );
   }
 
@@ -114,6 +123,13 @@ export function Shell(props: { setup: SetupState; onChangeSetup: () => void }) {
             </button>
           ))}
         </nav>
+        {(updates ?? [])
+          .filter((u) => u.newer && u.command)
+          .map((u) => (
+            <div className="rail-notice" key={u.id}>
+              <ToolUpdate update={u} onDone={refreshUpdates} quiet />
+            </div>
+          ))}
       </aside>
 
       <main className={`main ${screen === "owner" ? "fill" : ""}`}>{body}</main>

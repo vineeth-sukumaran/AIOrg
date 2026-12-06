@@ -167,6 +167,40 @@ async fn open_key_entry(
 }
 
 #[tauri::command]
+async fn updates(
+    engine: State<'_, Shared>,
+) -> CommandResult<Vec<omniforge_engine::tools::update::Update>> {
+    let engine = engine.inner().clone();
+    off_thread(move || Ok(engine.updates())).await
+}
+
+#[tauri::command]
+async fn open_tool_update(
+    engine: State<'_, Shared>,
+    id: String,
+) -> CommandResult<omniforge_engine::tools::Opened> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.open_tool_update(&id)).await
+}
+
+#[tauri::command]
+async fn update_window_open(engine: State<'_, Shared>, id: String) -> CommandResult<bool> {
+    let engine = engine.inner().clone();
+    off_thread(move || Ok(engine.update_window_open(&id))).await
+}
+
+#[tauri::command]
+async fn profile_command(engine: State<'_, Shared>, command: String) -> CommandResult<String> {
+    let engine = engine.inner().clone();
+    off_thread(move || {
+        engine
+            .profile_command(&command)
+            .map(|path| path.display().to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn known_tools(
     engine: State<'_, Shared>,
 ) -> CommandResult<Vec<omniforge_engine::tools::known::KnownTool>> {
@@ -318,6 +352,10 @@ pub fn run() {
             open_key_entry,
             open_install,
             open_update,
+            updates,
+            open_tool_update,
+            update_window_open,
+            profile_command,
             known_tools,
             open_known,
             known_window_open,

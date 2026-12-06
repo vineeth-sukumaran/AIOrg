@@ -479,6 +479,31 @@ export const preview: Api = {
   openInstall: async (tool) => ({
     steps: `A window opens and installs ${tool}. When it has finished, close it and choose Look again.`,
   }),
+  updates: async () => [
+    {
+      id: "ClaudeCode",
+      name: "Claude Code",
+      installed: "1.0.0",
+      latest: "1.2.0",
+      newer: true,
+      command: "claude update",
+      note: null,
+    },
+    {
+      id: "Codex",
+      name: "Codex",
+      installed: "0.9.0",
+      latest: "0.9.0",
+      newer: false,
+      command: "npm install -g sample-codex@latest",
+      note: null,
+    },
+  ],
+  openToolUpdate: async () => ({
+    steps: "A window opens and updates the tool. When it has finished, press a key in the window to close it.",
+  }),
+  updateWindowOpen: async () => false,
+  profileCommand: async (command) => `/usr/bin/${command}`,
   knownTools: async () => [
     {
       id: "sample",

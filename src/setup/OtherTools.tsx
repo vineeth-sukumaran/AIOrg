@@ -5,11 +5,13 @@ import type {
   KnownAction,
   KnownTool,
   ProbeResult,
+  Update,
   Profile,
   ProductOwnerChoice,
   ToolId,
 } from "../api";
 import { toolAndModel } from "../format";
+import { ToolUpdate } from "../ToolUpdate";
 
 /** Starts a sentence the engine wrote in lower case with a capital. */
 const sentence = (s: string) => (s.charAt(0).toUpperCase() + s.slice(1)).replace(/\.$/, "");
@@ -50,6 +52,10 @@ export function OtherTools(props: {
   usable: ToolId[];
   /** The product owner's tool and model, which reads the help if it may. */
   prefer: ProductOwnerChoice | null;
+  /** The versions of the tools on this PC, known ones among them. */
+  updates: Update[];
+  /** Asks for the versions again, after a tool was installed or updated. */
+  onUpdated: () => Promise<void>;
   onChange: (profiles: Profile[]) => void;
 }) {
   const [known, setKnown] = useState<KnownTool[] | null>(null);
@@ -130,6 +136,9 @@ export function OtherTools(props: {
     setProposal(null);
     setCheck(null);
     try {
+      // The command is looked for first: no model is asked about a tool
+      // that is not there.
+      await (await api()).profileCommand(name.trim());
       const by = await findReader();
       setReader(by);
       setBusy("propose");
@@ -158,6 +167,7 @@ export function OtherTools(props: {
   const after = useRef<(done: NonNullable<typeof opened>) => Promise<void>>(async () => {});
   after.current = async (done) => {
     const found = await look();
+    void props.onUpdated();
     const tool = found.find((k) => k.id === done.id);
     if (!tool?.path) return;
     if (proposal && stem(proposal.command) === tool.command) await test(proposal);
@@ -293,10 +303,18 @@ export function OtherTools(props: {
               <button className="btn" onClick={() => void openFor(k.id, "SignIn")}>
                 Sign in to {k.name}
               </button>
-              <button className="btn quiet" onClick={() => void openFor(k.id, "Update")}>
-                Update it
-              </button>
             </div>
+            {props.updates
+              .filter((u) => u.id === k.id)
+              .map((u) => (
+                <ToolUpdate
+                  key={u.id}
+                  update={u}
+                  onDone={async () => {
+                    await Promise.all([look(), props.onUpdated()]);
+                  }}
+                />
+              ))}
             {w && (
               <>
                 <span className="working small">

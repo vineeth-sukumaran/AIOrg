@@ -95,11 +95,17 @@ pub fn direct_start(program: &Path) -> Option<(std::path::PathBuf, Vec<String>)>
     }
     let folder = program.parent()?;
     let script = npm_launcher_script(&std::fs::read_to_string(program).ok()?)?;
+    let target = folder.join(&script);
+    // Some packages ship a program of their own; the launcher then names
+    // it directly and Node is not involved.
+    if script.to_lowercase().ends_with(".exe") {
+        return Some((target, Vec::new()));
+    }
     let node = [folder.join("node.exe")]
         .into_iter()
         .find(|p| p.is_file())
         .or_else(|| which::which("node").ok())?;
-    Some((node, vec![folder.join(script).display().to_string()]))
+    Some((node, vec![target.display().to_string()]))
 }
 
 /// Runs `program` and waits for it, at most `timeout`.
@@ -456,6 +462,14 @@ mod tests {
         assert_eq!(
             npm_launcher_script(launcher).as_deref(),
             Some("node_modules\\@maker\\tool\\bin\\tool")
+        );
+        // A package with a program of its own (as opencode-ai 1.19.6 has).
+        assert_eq!(
+            npm_launcher_script(
+                "@ECHO off\r\n\"%dp0%\\node_modules\\opencode-ai\\bin\\opencode.exe\"   %*\r\n"
+            )
+            .as_deref(),
+            Some("node_modules\\opencode-ai\\bin\\opencode.exe")
         );
         // Another batch file is left alone.
         assert_eq!(npm_launcher_script("@echo off\r\necho hello\r\n"), None);

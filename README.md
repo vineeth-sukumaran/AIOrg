@@ -34,6 +34,10 @@ Private and proprietary. See `LICENSE`.
      tool. A missing tool has an Install button that runs its maker's own
      command in a window, and a missing key has a button that opens a
      window to enter it (Windows; on Linux the app says how to set it).
+     For every tool it finds, the app asks which version is the newest
+     its maker publishes. Where yours is older it says so, on this step, in
+     Settings and beside the screens, with one button that runs the maker's
+     own update in a window and then checks the version again.
      Any other AI tool that runs from a command line is added on the same
      step by its command: a model you have connected reads the tool's own
      help text and proposes how to run it, the app runs it once, and you

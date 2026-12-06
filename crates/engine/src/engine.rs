@@ -440,22 +440,7 @@ impl Engine {
             ));
         }
         let command = command.trim();
-        let program = tools::process::find_command(command).ok_or_else(|| {
-            EngineError::Rule(tools::known::not_found(
-                command,
-                &tools::known::installed_programs(),
-            ))
-        })?;
-        let stem = program
-            .file_stem()
-            .map(|s| s.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        if let Some(known) = ToolId::ALL.into_iter().find(|t| t.command() == stem) {
-            return Err(EngineError::Rule(format!(
-                "OmniForge already knows {}. Choose it on the first step",
-                known.name()
-            )));
-        }
+        let program = self.profile_command(command)?;
 
         let help_of = |args: &[&str]| -> String {
             let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
@@ -816,6 +801,30 @@ impl Engine {
         Ok(result)
     }
 
+    /// Finds the program behind a command the customer wants to add, or
+    /// says why it cannot be added. Runs no session, so it is asked before
+    /// any model is.
+    pub fn profile_command(&self, command: &str) -> Result<PathBuf> {
+        let command = command.trim();
+        let program = tools::process::find_command(command).ok_or_else(|| {
+            EngineError::Rule(tools::known::not_found(
+                command,
+                &tools::known::installed_programs(),
+            ))
+        })?;
+        let stem = program
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if let Some(known) = ToolId::ALL.into_iter().find(|t| t.command() == stem) {
+            return Err(EngineError::Rule(format!(
+                "OmniForge already knows {}. Choose it in the list above",
+                known.name()
+            )));
+        }
+        Ok(program)
+    }
+
     /// Looks for the tools the app knows by name but has no connector
     /// for. Runs no session.
     pub fn known_tools(&self) -> Vec<tools::known::KnownTool> {
@@ -835,21 +844,48 @@ impl Engine {
 
     /// Whether the window last opened for a known tool is still open.
     pub fn known_window_open(&self, id: &str) -> bool {
+        self.window_open(id)
+    }
+
+    fn window_open(&self, key: &str) -> bool {
         let mut windows = self.windows.lock().expect("windows lock");
-        let open = match windows.get_mut(id) {
+        let open = match windows.get_mut(key) {
             Some(child) => matches!(child.try_wait(), Ok(None)),
             None => false,
         };
         if !open {
-            windows.remove(id);
+            windows.remove(key);
         }
         open
     }
 
-    /// Opens a window that runs a tool's own update, for a tool that said
-    /// it is too old for a model.
+    /// Every tool on this PC with its version, the newest one its maker
+    /// publishes and how it is updated. Asks npm, which takes a few
+    /// seconds. Runs no session.
+    pub fn updates(&self) -> Vec<tools::update::Update> {
+        tools::update::check()
+    }
+
+    /// Opens a window that updates a tool with its maker's own command.
+    /// `id` is a built-in tool's id or a known tool's.
+    pub fn open_tool_update(&self, id: &str) -> Result<tools::Opened> {
+        let (opened, child) = tools::update::open(id)?;
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .insert(format!("update:{id}"), child);
+        Ok(opened)
+    }
+
+    /// Whether the update window last opened for a tool is still open.
+    pub fn update_window_open(&self, id: &str) -> bool {
+        self.window_open(&format!("update:{id}"))
+    }
+
+    /// Opens a window that updates a built-in tool, for one that said it
+    /// is too old for a model.
     pub fn open_update(&self, tool: ToolId) -> Result<tools::Opened> {
-        tools::signin::open_update(tool)
+        self.open_tool_update(&format!("{tool:?}"))
     }
 
     /// Opens a window that runs a tool's own sign-in. The customer signs

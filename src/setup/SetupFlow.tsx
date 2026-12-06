@@ -37,6 +37,8 @@ export interface StepProps {
   change: (patch: Partial<SetupState>) => void;
   changePlan: (tool: ToolId, patch: Partial<PlanSetup>) => void;
   detect: () => void;
+  /** Looks at the tools again without clearing what is shown. */
+  refreshTools: () => Promise<void>;
   probe: (tool: ToolId) => void;
 }
 
@@ -101,6 +103,14 @@ export function SetupFlow(props: {
     } catch (e) {
       setTools([]);
       setError(errorText(e));
+    }
+  }, []);
+
+  const refreshTools = useCallback(async () => {
+    try {
+      setTools(await (await api()).detectTools());
+    } catch {
+      // What is shown stays; the customer can choose Look again.
     }
   }, []);
 
@@ -320,6 +330,7 @@ export function SetupFlow(props: {
             probes={probes}
             found={found}
             discover={discover}
+            refreshTools={refreshTools}
             change={change}
             changePlan={changePlan}
             detect={() => void detect()}

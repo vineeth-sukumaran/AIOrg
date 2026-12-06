@@ -13,6 +13,7 @@ pub mod opencode;
 pub mod other;
 pub mod process;
 pub mod signin;
+pub mod update;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

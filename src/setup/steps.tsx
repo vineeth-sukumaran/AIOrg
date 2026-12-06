@@ -5,6 +5,7 @@ import type { Discovery, ToolId, ToolInfo } from "../api";
 import { count, limitText, plural, usageText } from "../format";
 import { RepositoryGuide } from "./RepositoryGuide";
 import { SignInGuide } from "./SignInGuide";
+import { ToolUpdate, useUpdates } from "../ToolUpdate";
 import { EntranceTest } from "./EntranceTest";
 import { Strongest } from "./Strongest";
 import { OtherTools } from "./OtherTools";
@@ -20,7 +21,12 @@ export function ConnectStep({
   change,
   changePlan,
   detect,
+  refreshTools,
 }: StepProps) {
+  const { updates, refresh: refreshUpdates } = useUpdates();
+  const afterUpdate = async () => {
+    await Promise.all([refreshTools(), refreshUpdates()]);
+  };
   const chooseFolder = async () => {
     const picked = await (await api()).pickFolder();
     if (picked) change({ workspace: picked });
@@ -70,6 +76,16 @@ export function ConnectStep({
                       <span className="soft">by {tool.vendor}</span>
                     </label>
                     <ToolFound tool={tool} />
+                    {tool.installed &&
+                      (updates === null ? (
+                        <span className="soft small" role="status">
+                          Checking whether a newer version is out
+                        </span>
+                      ) : (
+                        updates
+                          .filter((u) => u.id === tool.id)
+                          .map((u) => <ToolUpdate key={u.id} update={u} onDone={afterUpdate} />)
+                      ))}
                     {tool.installed && (
                       <SignedIn
                         state={found[tool.id]}
@@ -96,6 +112,8 @@ export function ConnectStep({
           )
           .map((p) => p.tool)}
         prefer={state.product_owner}
+        updates={updates ?? []}
+        onUpdated={refreshUpdates}
         onChange={(profiles) => change({ profiles })}
       />
 

@@ -150,6 +150,29 @@ starts the script behind it with Node. A tool installed while the app is
 open is found through the search path as Windows has it saved now
 (`process::find_command`).
 
+## Keeping the tools up to date
+
+`tools::update` looks at every tool on the PC: the version it reports, the
+newest version of the maker's package on npm (asked with the customer's own
+npm: `npm view <package> version`), and how the tool is updated:
+
+- a tool that npm installed is updated by npm (`npm install -g <package>@latest`);
+- otherwise the tool's own command is used where its help lists one
+  (`claude update`, `agy update`, `grok update`);
+- a copy that came with another program and has no command of its own
+  (Codex inside the Codex app) gets the maker's newest tool installed
+  beside it with npm, and the app then uses the newer one;
+- where none of these applies the app says so and offers no button.
+
+Where the maker publishes no package (Antigravity) the newest version is
+not known; the button then reads "Check for an update" and the tool checks
+for itself. The update runs in a window the customer can watch. The window
+is kept, so the app sees when it is closed and reads the version again.
+
+The app's connectors were written against the versions named in their
+modules. An update can change how a tool behaves; the entrance test and
+the test message are the check that it still answers.
+
 ## Signing in
 
 A tool can be installed and still signed out; each tool keeps its own

@@ -1,11 +1,15 @@
 import { api, TOOL_NAMES } from "../api";
-import type { AppInfo, SetupState } from "../api";
+import type { AppInfo, SetupState, Update } from "../api";
 import { toolAndModel } from "../format";
+import { ToolUpdate } from "../ToolUpdate";
 
 /** The setup choices at a glance, and facts about this install. */
 export function Settings(props: {
   setup: SetupState;
   info: AppInfo | null;
+  /** The versions of the tools on this PC; null while they are asked. */
+  updates: Update[] | null;
+  onUpdated: () => Promise<void>;
   onChangeSetup: () => void;
 }) {
   const { setup, info } = props;
@@ -66,6 +70,36 @@ export function Settings(props: {
             </tr>
           </tbody>
         </table>
+      </section>
+
+      <section className="stack">
+        <div className="row spread">
+          <h2>Your tools</h2>
+          <button className="btn" onClick={() => void props.onUpdated()}>
+            Check for updates
+          </button>
+        </div>
+        {props.updates === null ? (
+          <p className="soft" role="status">
+            Checking each tool's version
+          </p>
+        ) : (
+          <table className="ledger">
+            <tbody>
+              {props.updates.map((u) => (
+                <tr key={u.id}>
+                  <th scope="row">{u.name}</th>
+                  <td>
+                    <div className="stack tight">
+                      <span>{u.installed ? `Version ${u.installed}` : "Version not reported"}</span>
+                      <ToolUpdate update={u} onDone={props.onUpdated} />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </section>
 
       <section className="stack">

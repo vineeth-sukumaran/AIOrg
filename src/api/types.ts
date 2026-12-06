@@ -211,6 +211,21 @@ export interface TestResult {
   needs_update: boolean;
 }
 
+/** What the app knows about one tool's version. */
+export interface Update {
+  /** A built-in tool's id ("ClaudeCode") or a known tool's ("grok"). */
+  id: string;
+  name: string;
+  installed: string | null;
+  /** The newest version its maker publishes, when that could be asked. */
+  latest: string | null;
+  newer: boolean;
+  /** What one click runs, as the customer would type it. */
+  command: string | null;
+  /** What the command means for this tool, or why there is none. */
+  note: string | null;
+}
+
 /** A tool the app knows by name, as it stands on this PC. */
 export interface KnownTool {
   id: string;
@@ -456,6 +471,20 @@ export interface Api {
   openInstall(tool: ToolId): Promise<Opened>;
   /** Opens a window that runs a tool's own update. */
   openUpdate(tool: ToolId): Promise<Opened>;
+  /**
+   * Every tool on this PC with its version, the newest one its maker
+   * publishes and how it is updated. Takes a few seconds.
+   */
+  updates(): Promise<Update[]>;
+  /** Opens a window that updates a tool with its maker's own command. */
+  openToolUpdate(id: string): Promise<Opened>;
+  /** Whether the update window last opened for a tool is still open. */
+  updateWindowOpen(id: string): Promise<boolean>;
+  /**
+   * Finds the program behind a command the customer wants to add, or
+   * rejects with why it cannot be added. Runs no session.
+   */
+  profileCommand(command: string): Promise<string>;
   /** Looks for the tools the app knows by name but has no connector for. */
   knownTools(): Promise<KnownTool[]>;
   /** Opens a window that installs, signs in to or updates a known tool. */
