@@ -55,6 +55,11 @@ app. The app says so on the screens concerned.
 
 - Recruiting seats by interview, and the register of which model fits which
   job. Recruited seats have no model and no work yet.
+- Accounts beyond the three tools above. The plan is to use every account a
+  customer has (other vendors' tools, services billed per use through an
+  agent tool that holds the key, local models), each described by a tested
+  profile, and to choose per seat by cost. The cost rule is in the engine;
+  the profiles and the entrance test for the first model are not.
 - Acting on the industry proposal: the extra roles and extra records are
   written down but not recruited or produced. The proposal comes from the
   product owner's model, not from someone who knows the standard, and the

@@ -5,7 +5,8 @@ Rules for anyone, human or AI agent, who changes this repository.
 ## What this is
 
 AIOrg is a desktop app (Windows and Linux) that runs an organisation of AI
-agents on the customer's own AI subscriptions, working along a V-model.
+agents on the customer's own AI accounts (subscriptions, prepaid credits,
+services billed per use, local models), working along a V-model.
 The product is closed source and will be sold. Read `README.md` for what is
 built and `docs/ARCHITECTURE.md` for how it fits together.
 
@@ -19,11 +20,15 @@ built and `docs/ARCHITECTURE.md` for how it fits together.
    product server (a later milestone). The app holds only the minimal
    starter card in `crates/engine/src/rolecards.rs`. Do not add the real
    ones to this repository or to the installed app.
-3. **Vendor tools only, unmodified, with the customer's own sign-in.** The
-   app starts the official command-line tool the customer installed. It must
-   never read, store, copy, ask for or forward a login, token or API key,
-   and never talk to a vendor service directly. No API-key billing and no
-   API fallback. For Claude Code, never pass `--bare`: it ignores the
+3. **The customer's own accounts, through tools they installed.** The app
+   starts command-line tools the customer installed, unmodified: a vendor's
+   tool on a subscription sign-in, or an agent tool the customer has set up
+   with an API key or a local model. The app must never read, store, copy,
+   ask for or forward a login, token or API key, and never talk to a model
+   service directly: sign-ins and keys stay inside the tool that uses them.
+   An account billed per use is used only because the customer added it,
+   and only within the money budget they approved; never fall back to one
+   silently. For Claude Code, never pass `--bare`: it ignores the
    subscription sign-in.
 4. **No vendor names in the product name or logo.** The app may say it runs
    Claude Code or Codex.
@@ -56,6 +61,9 @@ built and `docs/ARCHITECTURE.md` for how it fits together.
   stay thin.
 - Rules of the method (who recruits whom, how a claim gains trust, what may
   run in parallel) are enforced in engine code, not left to prompts.
+- Costs stay in their own unit (money, share of an allowance, credits) and
+  every figure carries how it is known (`cost::Basis`). A model whose cost
+  is not known is never chosen automatically.
 - When a Rust type that crosses to the window changes, change
   `src/api/types.ts` and `src/api/preview.ts` in the same commit.
 - A new vendor tool gets a module in `crates/engine/src/tools` that

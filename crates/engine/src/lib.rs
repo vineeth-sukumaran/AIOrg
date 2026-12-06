@@ -9,6 +9,7 @@
 
 pub mod budget;
 pub mod chat;
+pub mod cost;
 pub mod engine;
 pub mod error;
 pub mod github;
