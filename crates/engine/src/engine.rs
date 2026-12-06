@@ -720,6 +720,21 @@ impl Engine {
         let Some(owner) = org.product_owner().map(|s| s.id.clone()) else {
             return Ok(());
         };
+        // A feature owner belongs to its feature by the feature's id, so a
+        // renamed feature keeps its seat.
+        for feature in &plan.features {
+            let scope = format!("{} {}", feature.id, feature.name);
+            let belongs = format!("{} ", feature.id);
+            for seat in &mut org.seats {
+                if seat.role == Role::FeatureOwner
+                    && seat.scope.starts_with(&belongs)
+                    && seat.scope != scope
+                {
+                    seat.scope = scope.clone();
+                }
+            }
+        }
+
         let mut wanted = vec![(Role::SystemArchitect, "product".to_string())];
         for id in plan
             .rollout
@@ -1314,6 +1329,35 @@ mod tests {
         assert!(asked.starts_with("The plan as it stands, for you to refer to"));
         assert!(asked.contains("\"F-002\""));
         assert!(asked.ends_with("why is listing in stage 2?"));
+    }
+
+    #[test]
+    fn a_renamed_feature_keeps_its_feature_owner() {
+        let mut f = fixture(None);
+        complete_setup(&f);
+        let _remote = with_repository(&mut f);
+        f.engine.chat_send("I want a to-do list").unwrap();
+        f.engine.plan_draft(None).unwrap();
+        for part in Part::ALL {
+            f.engine.plan_approve(part).unwrap();
+        }
+        let seat = f.engine.snapshot().unwrap().seats[2].clone();
+        assert_eq!(seat.scope, "F-001 Add a task");
+
+        // The next version renames the feature. Its id stays.
+        let mut plan = f.engine.plan().unwrap().unwrap();
+        plan.version = 2;
+        plan.features[0].name = "Save a task".into();
+        plan.approved.clear();
+        plan.saved = None;
+        f.engine.store.save(PLAN, &Some(plan)).unwrap();
+        for part in Part::ALL {
+            f.engine.plan_approve(part).unwrap();
+        }
+        let seats = f.engine.snapshot().unwrap().seats;
+        assert_eq!(seats.len(), 3, "no second feature owner for F-001");
+        assert_eq!(seats[2].id, seat.id);
+        assert_eq!(seats[2].scope, "F-001 Save a task");
     }
 
     #[test]
