@@ -29,7 +29,7 @@ nothing in this repository depends on it.
 
 | Module | Holds |
 | --- | --- |
-| `aspice` | The V as data: processes, their side, their scope, and which process verifies which. |
+| `lifecycle` | The V as data: the levels of work by plain name, their side, their scope, and which level verifies which. It names no industry standard. |
 | `seat` | Roles, seats and the organisation. Enforces who may recruit whom. |
 | `work` | Change requests and work packages, with the allowed status changes. |
 | `scheduler` | Which queued work packages may start: parallel across components, queued within one. |

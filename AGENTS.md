@@ -5,7 +5,7 @@ Rules for anyone, human or AI agent, who changes this repository.
 ## What this is
 
 AIOrg is a desktop app (Windows and Linux) that runs an organisation of AI
-agents on the customer's own AI subscriptions, following the ASPICE V-model.
+agents on the customer's own AI subscriptions, working along a V-model.
 The product is closed source and will be sold. Read `README.md` for what is
 built and `docs/ARCHITECTURE.md` for how it fits together.
 
@@ -27,7 +27,12 @@ built and `docs/ARCHITECTURE.md` for how it fits together.
    subscription sign-in.
 4. **No vendor names in the product name or logo.** The app may say it runs
    Claude Code or Codex.
-5. **Say what is not built.** Where the UI shows something this version
+5. **No industry standard in the product.** The product is for any software,
+   so the app, its screens and its data use plain level names ("System
+   requirements", "Design and code") and never a standard's name or codes.
+   A product that must meet a standard maps these levels onto it in its own
+   evidence.
+6. **Say what is not built.** Where the UI shows something this version
    cannot do yet, it says so in plain words (the `.later` notices). Remove
    a notice in the same change that builds the feature. Never show sample
    or estimated numbers as if they were measured.

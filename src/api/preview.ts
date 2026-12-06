@@ -190,17 +190,17 @@ const view = (): SetupView => ({
 });
 
 const V: Array<[string, string, ProcessView["side"], ProcessView["scope"], string, string | null]> = [
-  ["SYS.1", "Requirements elicitation", "Left", "Product", "Product owner", null],
-  ["SYS.2", "System requirements", "Left", "Feature", "Feature owner", "SYS.5"],
-  ["SYS.3", "System architecture", "Left", "Product", "System architect", "SYS.4"],
-  ["SWE.1", "Software requirements", "Left", "SoftwareSystem", "Software architect", "SWE.6"],
-  ["SWE.2", "Software architecture", "Left", "SoftwareSystem", "Software architect", "SWE.5"],
-  ["SWE.3", "Detailed design and units", "Left", "Component", "Developer", "SWE.4"],
-  ["SWE.4", "Unit verification", "Right", "Component", "Verifier", null],
-  ["SWE.5", "Software integration", "Right", "SoftwareSystem", "Software integration tester", null],
-  ["SWE.6", "Software test", "Right", "SoftwareSystem", "Software tester", null],
-  ["SYS.4", "System integration", "Right", "Product", "System integration tester", null],
-  ["SYS.5", "System test", "Right", "Feature", "Feature tester", null],
+  ["needs", "Customer needs", "Left", "Product", "Product owner", null],
+  ["system-requirements", "System requirements", "Left", "Feature", "Feature owner", "system-test"],
+  ["system-architecture", "System architecture", "Left", "Product", "System architect", "system-integration"],
+  ["software-requirements", "Software requirements", "Left", "SoftwareSystem", "Software architect", "software-test"],
+  ["software-architecture", "Software architecture", "Left", "SoftwareSystem", "Software architect", "software-integration"],
+  ["construction", "Design and code", "Left", "Component", "Developer", "unit-verification"],
+  ["unit-verification", "Unit verification", "Right", "Component", "Verifier", null],
+  ["software-integration", "Software integration", "Right", "SoftwareSystem", "Software integration tester", null],
+  ["software-test", "Software test", "Right", "SoftwareSystem", "Software tester", null],
+  ["system-integration", "System integration", "Right", "Product", "System integration tester", null],
+  ["system-test", "System test", "Right", "Feature", "Feature tester", null],
 ];
 
 function snapshot(): Snapshot {
@@ -211,7 +211,7 @@ function snapshot(): Snapshot {
             id: "seat-sample-po",
             role: "ProductOwner",
             role_title: "Product owner",
-            processes: ["SYS.1", "MAN.3", "SUP.10"],
+            work: ["Customer needs", "Planning", "Change requests"],
             scope: "product",
             state: "Active",
             standing: true,
@@ -225,14 +225,14 @@ function snapshot(): Snapshot {
     repository: setup.repository,
     workspace: setup.workspace,
     seats,
-    processes: V.map(([id, title, side, scope, role_title, verified_by]) => ({
-      id,
+    processes: V.map(([key, title, side, scope, role_title, verified_by]) => ({
+      key,
       title,
       side,
       scope,
       role_title,
       verified_by,
-      active_seats: id === "SYS.1" ? seats.length : 0,
+      active_seats: key === "needs" ? seats.length : 0,
       queued: 0,
       in_progress: 0,
       done: 0,

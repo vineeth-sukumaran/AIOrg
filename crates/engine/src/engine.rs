@@ -6,11 +6,11 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::aspice::{Process, Scope, Side};
 use crate::budget::UsageLedger;
 use crate::chat::{Chat, ChatTurn};
 use crate::error::{EngineError, Result};
 use crate::github::{self, GitInfo, NewRepositoryLink, RepositoryCheck};
+use crate::lifecycle::{Process, Scope, Side};
 use crate::rolecards;
 use crate::seat::{Org, Role, Seat, SeatState};
 use crate::setup::SetupState;
@@ -65,7 +65,8 @@ pub struct SeatView {
     pub id: String,
     pub role: Role,
     pub role_title: String,
-    pub processes: Vec<String>,
+    /// The levels of work this seat performs, by their shown names.
+    pub work: Vec<String>,
     pub scope: String,
     pub state: SeatState,
     pub standing: bool,
@@ -76,7 +77,8 @@ pub struct SeatView {
 /// One process of the V with what is happening in it right now.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProcessView {
-    pub id: String,
+    /// A short fixed name for the level. Never shown.
+    pub key: String,
     pub title: String,
     pub side: Side,
     pub scope: Scope,
@@ -422,12 +424,12 @@ impl Engine {
                 let role = Role::for_process(p);
                 let packages = || backlog.work_packages.iter().filter(move |w| w.process == p);
                 ProcessView {
-                    id: p.id().to_string(),
+                    key: p.key().to_string(),
                     title: p.title().to_string(),
                     side: p.side(),
                     scope: p.scope(),
                     role_title: role.map(|r| r.title().to_string()).unwrap_or_default(),
-                    verified_by: p.verified_by().map(|v| v.id().to_string()),
+                    verified_by: p.verified_by().map(|v| v.key().to_string()),
                     active_seats: org
                         .seats
                         .iter()
@@ -487,11 +489,11 @@ fn seat_view(seat: &Seat) -> SeatView {
         id: seat.id.clone(),
         role: seat.role,
         role_title: seat.role.title().to_string(),
-        processes: seat
+        work: seat
             .role
             .processes()
             .iter()
-            .map(|p| p.id().to_string())
+            .map(|p| p.title().to_string())
             .collect(),
         scope: seat.scope.clone(),
         state: seat.state,
@@ -644,8 +646,10 @@ mod tests {
         assert_eq!(po.role, Role::ProductOwner);
         assert_eq!(po.tool, Some(ToolId::ClaudeCode));
         assert_eq!(po.model.as_deref(), Some("frontier"));
-        let sys1 = snap.processes.iter().find(|p| p.id == "SYS.1").unwrap();
-        assert_eq!(sys1.active_seats, 1);
+        let needs = snap.processes.iter().find(|p| p.key == "needs").unwrap();
+        assert_eq!(needs.active_seats, 1);
+        assert_eq!(needs.title, "Customer needs");
+        assert_eq!(po.work, ["Customer needs", "Planning", "Change requests"]);
         assert_eq!(snap.processes.len(), 11);
     }
 

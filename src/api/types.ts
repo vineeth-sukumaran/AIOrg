@@ -157,7 +157,8 @@ export interface SeatView {
   id: string;
   role: string;
   role_title: string;
-  processes: string[];
+  /** The levels of work this seat performs, by their shown names. */
+  work: string[];
   scope: string;
   state: SeatState;
   standing: boolean;
@@ -166,7 +167,8 @@ export interface SeatView {
 }
 
 export interface ProcessView {
-  id: string;
+  /** A short fixed name for the level. Never shown. */
+  key: string;
   title: string;
   side: Side;
   scope: Scope;

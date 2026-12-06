@@ -3,7 +3,9 @@
 A desktop app for Windows and Linux that runs an organisation of AI agents on
 your own AI subscriptions. You talk to one agent, the product owner. It plans
 the product and recruits the rest of the organisation, which works along the
-ASPICE V-model.
+V-model: what is defined at each level on the way down is verified by
+the matching level on the way up. The level names are plain and belong to no
+industry's standard.
 
 Private and proprietary. See `LICENSE`.
 

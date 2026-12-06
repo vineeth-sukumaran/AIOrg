@@ -759,14 +759,11 @@ fieldset.plain > legend {
 .plate .pid {
   font-family: var(--display);
   font-weight: 600;
-  font-size: 22px;
-  line-height: 1.1;
+  font-size: 21px;
+  line-height: 1.15;
+  margin-bottom: 2px;
 }
 
-.plate .ptitle {
-  font-weight: 500;
-  line-height: 1.25;
-}
 
 .plate .pmeta {
   font-size: 13px;

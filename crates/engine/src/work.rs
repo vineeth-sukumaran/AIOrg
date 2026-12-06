@@ -5,9 +5,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::aspice::Process;
 use crate::error::{EngineError, Result};
 use crate::ids;
+use crate::lifecycle::Process;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Urgency {
@@ -190,7 +190,13 @@ mod tests {
     fn work_packages_follow_the_allowed_moves() {
         let mut b = Backlog::default();
         let id = b
-            .add_work_package("parse header", "parser", Process::Swe3, None, vec![])
+            .add_work_package(
+                "parse header",
+                "parser",
+                Process::Construction,
+                None,
+                vec![],
+            )
             .id
             .clone();
         assert!(b.move_work_package(&id, WorkStatus::Merged).is_err());

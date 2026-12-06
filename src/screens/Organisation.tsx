@@ -24,7 +24,7 @@ export function Organisation({ snapshot }: { snapshot: Snapshot }) {
             <tr>
               <th>Role</th>
               <th>Works on</th>
-              <th>Processes</th>
+              <th>Does</th>
               <th>Tool and model</th>
               <th>State</th>
             </tr>
@@ -42,7 +42,7 @@ export function Organisation({ snapshot }: { snapshot: Snapshot }) {
                   )}
                 </td>
                 <td>{seat.scope}</td>
-                <td>{seat.processes.join(", ")}</td>
+                <td>{seat.work.join(", ")}</td>
                 <td>{toolAndModel(seat.tool, seat.model)}</td>
                 <td>
                   <span className="status">

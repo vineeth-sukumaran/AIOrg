@@ -1,13 +1,12 @@
 //! The AIOrg engine.
 //!
-//! This crate holds everything that does not need a window: the ASPICE V
-//! model, seats, work packages, knowledge claims, the setup state, the local
+//! This crate holds everything that does not need a window: the V-shaped
+//! way of working, seats, work packages, knowledge claims, the setup state, the local
 //! store and the connectors that start vendor command-line tools.
 //!
 //! It has no dependency on Tauri, so it can be tested headless and reused by
 //! a command-line front end later.
 
-pub mod aspice;
 pub mod budget;
 pub mod chat;
 pub mod engine;
@@ -15,6 +14,7 @@ pub mod error;
 pub mod github;
 pub mod ids;
 pub mod knowledge;
+pub mod lifecycle;
 pub mod rolecards;
 pub mod scheduler;
 pub mod seat;

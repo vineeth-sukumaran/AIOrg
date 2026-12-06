@@ -57,13 +57,13 @@ pub fn next_to_start(backlog: &Backlog, wip_limit: usize, slots: usize) -> Vec<S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::aspice::Process;
+    use crate::lifecycle::Process;
 
     fn backlog() -> Backlog {
         let mut b = Backlog::default();
-        b.add_work_package("a1", "alpha", Process::Swe3, None, vec![]);
-        b.add_work_package("a2", "alpha", Process::Swe3, None, vec![]);
-        b.add_work_package("b1", "beta", Process::Swe3, None, vec![]);
+        b.add_work_package("a1", "alpha", Process::Construction, None, vec![]);
+        b.add_work_package("a2", "alpha", Process::Construction, None, vec![]);
+        b.add_work_package("b1", "beta", Process::Construction, None, vec![]);
         b
     }
 
@@ -111,7 +111,7 @@ mod tests {
             .unwrap()
             .id
             .clone();
-        b.add_work_package("c1", "gamma", Process::Swe3, Some(&cr), vec![]);
+        b.add_work_package("c1", "gamma", Process::Construction, Some(&cr), vec![]);
         let ids = next_to_start(&b, 1, 1);
         assert_eq!(titles(&b, &ids), ["c1"]);
     }

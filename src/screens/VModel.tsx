@@ -31,8 +31,7 @@ function Plate({ process, right }: { process: ProcessView; right?: boolean }) {
   const work = workText(process);
   return (
     <div className={`plate ${right ? "right" : ""} ${plateState(process)}`}>
-      <div className="pid">{process.id}</div>
-      <div className="ptitle">{process.title}</div>
+      <div className="pid">{process.title}</div>
       <div className="pmeta">
         {process.role_title}
         {PER_SCOPE[process.scope]}
@@ -55,7 +54,7 @@ function Plate({ process, right }: { process: ProcessView; right?: boolean }) {
  */
 export function VModel({ processes }: { processes: ProcessView[] }) {
   const left = processes.filter((p) => p.side === "Left");
-  const byId = new Map(processes.map((p) => [p.id, p]));
+  const byKey = new Map(processes.map((p) => [p.key, p]));
 
   return (
     <div className="vee">
@@ -65,12 +64,12 @@ export function VModel({ processes }: { processes: ProcessView[] }) {
       </div>
       {left.map((process, level) => {
         const opposite = process.verified_by
-          ? byId.get(process.verified_by)
+          ? byKey.get(process.verified_by)
           : undefined;
         return (
           <div
             className="vee-row"
-            key={process.id}
+            key={process.key}
             style={{ "--level": level } as CSSProperties}
           >
             <Plate process={process} />
@@ -80,9 +79,10 @@ export function VModel({ processes }: { processes: ProcessView[] }) {
             ) : (
               <div className="plate right customer">
                 <div className="pid">Acceptance</div>
-                <div className="ptitle">You accept each increment</div>
-                <div className="pmeta">Customer</div>
-                <div className="pmeta">Against the examples you approved</div>
+                <div className="pmeta">You, the customer</div>
+                <div className="pmeta">
+                  You accept each increment against the examples you approved
+                </div>
               </div>
             )}
           </div>

@@ -3,9 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::aspice::Process;
 use crate::error::{EngineError, Result};
 use crate::ids;
+use crate::lifecycle::Process;
 use crate::tools::ToolId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -61,20 +61,22 @@ impl Role {
         }
     }
 
-    /// The ASPICE processes this role performs.
+    /// The levels of work this role performs.
     pub fn processes(self) -> &'static [Process] {
         match self {
-            Role::ProductOwner => &[Process::Sys1, Process::Man3, Process::Sup10],
-            Role::FeatureOwner => &[Process::Sys2],
-            Role::SystemArchitect => &[Process::Sys3],
-            Role::SoftwareArchitect => &[Process::Swe1, Process::Swe2],
-            Role::Developer => &[Process::Swe3],
-            Role::Verifier => &[Process::Swe4],
-            Role::SoftwareIntegrationTester => &[Process::Swe5],
-            Role::SoftwareTester => &[Process::Swe6],
-            Role::SystemIntegrationTester => &[Process::Sys4],
-            Role::FeatureTester => &[Process::Sys5],
-            Role::Auditor => &[Process::Sup1],
+            Role::ProductOwner => &[Process::Needs, Process::Planning, Process::ChangeControl],
+            Role::FeatureOwner => &[Process::SystemRequirements],
+            Role::SystemArchitect => &[Process::SystemArchitecture],
+            Role::SoftwareArchitect => {
+                &[Process::SoftwareRequirements, Process::SoftwareArchitecture]
+            }
+            Role::Developer => &[Process::Construction],
+            Role::Verifier => &[Process::UnitVerification],
+            Role::SoftwareIntegrationTester => &[Process::SoftwareIntegration],
+            Role::SoftwareTester => &[Process::SoftwareTest],
+            Role::SystemIntegrationTester => &[Process::SystemIntegration],
+            Role::FeatureTester => &[Process::SystemTest],
+            Role::Auditor => &[Process::QualityAudit],
         }
     }
 
@@ -311,8 +313,11 @@ mod tests {
                 .into_iter()
                 .filter(|r| r.processes().contains(&process))
                 .count();
-            assert_eq!(owners, 1, "{}", process.id());
+            assert_eq!(owners, 1, "{}", process.key());
         }
-        assert_eq!(Role::for_process(Process::Swe4), Some(Role::Verifier));
+        assert_eq!(
+            Role::for_process(Process::UnitVerification),
+            Some(Role::Verifier)
+        );
     }
 }
