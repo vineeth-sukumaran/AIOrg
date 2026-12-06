@@ -15,7 +15,7 @@ use crate::rolecards;
 use crate::seat::{Org, Role, Seat, SeatState};
 use crate::setup::SetupState;
 use crate::store::Store;
-use crate::tools::{self, Connector, Discovery, SessionRequest, ToolId, ToolInfo, Usage};
+use crate::tools::{self, Connector, Discovery, SessionRequest, SignIn, ToolId, ToolInfo, Usage};
 use crate::work::{Backlog, ChangeRequest, Urgency, WorkStatus};
 
 const SETUP: &str = "setup";
@@ -162,7 +162,32 @@ impl Engine {
     pub fn setup(&self) -> Result<SetupView> {
         let mut state: SetupState = self.store.load(SETUP)?;
         state.normalise();
-        Ok(view(state))
+        self.view(state)
+    }
+
+    /// The setup choices with everything that still stops setup from
+    /// finishing, including a chosen tool that reported it is signed out.
+    fn view(&self, state: SetupState) -> Result<SetupView> {
+        let mut problems = state.problems();
+        let reported: Vec<Discovery> = self.store.load(DISCOVERY)?;
+        for plan in state.enabled_plans() {
+            let signed_out = reported
+                .iter()
+                .any(|d| d.tool == plan.tool && d.signed_in == Some(false));
+            if signed_out {
+                problems.push(format!(
+                    "{} is not signed in. Sign in on the first step, or leave it out.",
+                    plan.tool.name()
+                ));
+            }
+        }
+        Ok(SetupView { state, problems })
+    }
+
+    /// Opens a window that runs a tool's own sign-in. The customer signs
+    /// in there; the app sees nothing of it.
+    pub fn open_sign_in(&self, tool: ToolId) -> Result<SignIn> {
+        tools::signin::open_sign_in(tool)
     }
 
     /// Saves the customer's setup choices as they are, complete or not.
@@ -185,7 +210,7 @@ impl Engine {
         if state.completed {
             self.appoint_product_owner(&state)?;
         }
-        Ok(view(state))
+        self.view(state)
     }
 
     /// Finishes setup: checks the choices and appoints the product owner.
@@ -193,14 +218,14 @@ impl Engine {
         let _guard = self.lock();
         let mut state: SetupState = self.store.load(SETUP)?;
         state.normalise();
-        let problems = state.problems();
+        let problems = self.view(state.clone())?.problems;
         if !problems.is_empty() {
             return Err(EngineError::SetupIncomplete(problems.join(" ")));
         }
         state.completed = true;
         self.store.save(SETUP, &state)?;
         self.appoint_product_owner(&state)?;
-        Ok(view(state))
+        self.view(state)
     }
 
     fn appoint_product_owner(&self, state: &SetupState) -> Result<()> {
@@ -457,11 +482,6 @@ impl Engine {
     }
 }
 
-fn view(state: SetupState) -> SetupView {
-    let problems = state.problems();
-    SetupView { state, problems }
-}
-
 fn seat_view(seat: &Seat) -> SeatView {
     SeatView {
         id: seat.id.clone(),
@@ -703,6 +723,29 @@ mod tests {
             f.seen.lock().unwrap().is_empty(),
             "discovery runs no session"
         );
+    }
+
+    #[test]
+    fn setup_does_not_finish_with_a_chosen_tool_signed_out() {
+        // The stand-in tool reports itself signed out when it is set to fail.
+        let f = fixture(Some("Not logged in"));
+        let mut state = f.engine.setup().unwrap().state;
+        for plan in &mut state.plans {
+            plan.enabled = plan.tool == ToolId::ClaudeCode;
+        }
+        state.repository = Some("https://github.com/owner/product".into());
+        state.workspace = Some(f.workspace.path().display().to_string());
+        state.product_owner = Some(ProductOwnerChoice {
+            tool: ToolId::ClaudeCode,
+            model: None,
+        });
+        f.engine.save_setup(state).unwrap();
+        f.engine.discover(ToolId::ClaudeCode).unwrap();
+
+        let view = f.engine.setup().unwrap();
+        assert_eq!(view.problems.len(), 1);
+        assert!(view.problems[0].contains("Claude Code is not signed in"));
+        assert!(f.engine.finish_setup().is_err());
     }
 
     #[test]

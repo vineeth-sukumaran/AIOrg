@@ -7,13 +7,15 @@ ASPICE V-model.
 
 Private and proprietary. See `LICENSE`.
 
-## What version 0.1 does
+## What version 0.2 does
 
 - Installs as a normal desktop app on Windows and Linux.
 - Setup in four steps:
   1. **Connect.** Finds Claude Code, Codex and Antigravity on the PC, on
      the PATH or where their apps and editor extensions keep them. You
-     choose which subscriptions to use and a folder on the PC. For the
+     choose which subscriptions to use and a folder on the PC. A tool that
+     is installed but signed out gets a button that opens the tool's own
+     sign-in; the app never sees the login. For the
      product's repository the app guides you: it opens GitHub's own page
      with the name filled in to create a private one, or takes the address
      of one you have, then checks that Git can reach it.

@@ -34,6 +34,7 @@ const tools: ToolInfo[] = [
     found_in: null,
     version: "0.0.0 (sample)",
     install_hint: "Install Claude Code, run claude once and sign in.",
+    sign_in_command: "claude auth login --claudeai",
   },
   {
     id: "Codex",
@@ -46,6 +47,7 @@ const tools: ToolInfo[] = [
     version: "0.0.0 (sample)",
     install_hint:
       "Install the Codex command-line tool or the ChatGPT extension for your editor, and sign in.",
+    sign_in_command: '"/home/sample/.vscode/extensions/openai.chatgpt-0.0.0/bin/linux-x86_64/codex" login',
   },
   {
     id: "Antigravity",
@@ -58,6 +60,7 @@ const tools: ToolInfo[] = [
     version: null,
     install_hint:
       "Install the Antigravity command-line tool (agy), run it once and sign in with Google.",
+    sign_in_command: null,
   },
 ];
 
@@ -107,6 +110,9 @@ const changes: ChangeRequest[] = ready
     ]
   : [];
 
+/** In a fresh preview Claude Code is signed out, to show the sign-in guide. */
+let claudeSignedIn = ready;
+
 /** What the sample tools "report" about themselves. */
 function sampleDiscovery(tool: ToolId): Discovery {
   const base: Discovery = {
@@ -123,7 +129,8 @@ function sampleDiscovery(tool: ToolId): Discovery {
   if (tool === "ClaudeCode")
     return {
       ...base,
-      plan: "sample-plan",
+      signed_in: claudeSignedIn,
+      plan: claudeSignedIn ? "sample-plan" : null,
       not_reported: [
         "its list of models (its help names short forms such as opus and sonnet)",
         "how much of the plan is left",
@@ -317,6 +324,15 @@ export const preview: Api = {
       message: "READY",
       model: tool === "ClaudeCode" ? "sample-model" : null,
       usage: { input_tokens: 5200, output_tokens: 4, cached_input_tokens: 4100 },
+    };
+  },
+  openSignIn: async (tool) => {
+    await wait(300);
+    if (tool === "ClaudeCode") claudeSignedIn = true;
+    return {
+      tool,
+      steps:
+        "A window opens and your browser shows the sign-in. Approve it there, then press a key in the window to close it.",
     };
   },
   discoverTool: async (tool) => {

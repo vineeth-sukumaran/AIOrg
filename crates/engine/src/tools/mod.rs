@@ -9,6 +9,7 @@ pub mod claude;
 pub mod codex;
 pub mod discovery;
 pub mod process;
+pub mod signin;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -18,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{EngineError, Result};
 
 pub use discovery::{Discovery, Limit, ModelInfo};
+pub use signin::SignIn;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ToolId {
@@ -90,6 +92,8 @@ pub struct ToolInfo {
     pub found_in: Option<String>,
     pub version: Option<String>,
     pub install_hint: String,
+    /// The tool's own sign-in command, as the customer would type it.
+    pub sign_in_command: Option<String>,
 }
 
 /// Finds a tool's program: first on the PATH, then in the places vendors
@@ -256,6 +260,7 @@ pub fn detect(id: ToolId) -> ToolInfo {
         command: id.command().to_string(),
         installed: located.is_some(),
         path: located.as_ref().map(|l| l.path.display().to_string()),
+        sign_in_command: located.as_ref().map(|l| signin::sign_in_command(id, l)),
         found_in: located.and_then(|l| l.found_in),
         version: version.filter(|v| !v.is_empty()),
         install_hint: id.install_hint().to_string(),

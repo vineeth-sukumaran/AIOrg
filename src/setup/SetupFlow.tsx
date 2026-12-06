@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, errorText } from "../api";
 import type {
@@ -147,6 +147,33 @@ export function SetupFlow(props: {
     }
   }, []);
 
+  // As soon as the tools are found, ask each installed one whether it is
+  // signed in, so the first step can say so.
+  useEffect(() => {
+    for (const tool of tools ?? []) {
+      if (tool.installed) void discover(tool.id);
+    }
+  }, [tools, discover]);
+
+  // Signing in happens in another window. When the customer comes back,
+  // ask the signed-out tools again.
+  const foundNow = useRef(found);
+  foundNow.current = found;
+  useEffect(() => {
+    let last = 0;
+    const onReturn = () => {
+      if (Date.now() - last < 3000) return;
+      last = Date.now();
+      for (const [tool, state] of Object.entries(foundNow.current)) {
+        if (state?.result?.signed_in === false && !state.asking) {
+          void discover(tool as ToolId);
+        }
+      }
+    };
+    window.addEventListener("focus", onReturn);
+    return () => window.removeEventListener("focus", onReturn);
+  }, [discover]);
+
   const change = (patch: Partial<SetupState>) =>
     setState((s) => ({ ...s, ...patch }));
 
@@ -202,6 +229,12 @@ export function SetupFlow(props: {
 
   const finish = async () => {
     setBusy(true);
+    // A tool may have been signed in since it was last asked.
+    await Promise.all(
+      Object.entries(found)
+        .filter(([, state]) => state?.result?.signed_in === false)
+        .map(([tool]) => discover(tool as ToolId)),
+    );
     const saved = await save();
     if (saved && saved.problems.length === 0) {
       try {

@@ -4,16 +4,19 @@ import { api, TOOL_NAMES } from "../api";
 import type { Discovery, ToolId, ToolInfo } from "../api";
 import { count, limitText, plural, usageText } from "../format";
 import { RepositoryGuide } from "./RepositoryGuide";
-import type { StepProps } from "./SetupFlow";
-
-function signInHint(tool: ToolInfo | undefined): string {
-  // A tool that is not on the PATH has to be started by its full path.
-  const program = tool?.found_in && tool.path ? `"${tool.path}"` : (tool?.command ?? "the tool");
-  return `If it is not signed in: open a terminal, run ${program}, sign in, then test again.`;
-}
+import { SignInGuide } from "./SignInGuide";
+import type { Found, StepProps } from "./SetupFlow";
 
 /** Step 1: subscriptions, repository and workspace folder. */
-export function ConnectStep({ state, tools, change, changePlan, detect }: StepProps) {
+export function ConnectStep({
+  state,
+  tools,
+  found,
+  discover,
+  change,
+  changePlan,
+  detect,
+}: StepProps) {
   const chooseFolder = async () => {
     const picked = await (await api()).pickFolder();
     if (picked) change({ workspace: picked });
@@ -63,6 +66,12 @@ export function ConnectStep({ state, tools, change, changePlan, detect }: StepPr
                       <span className="soft">by {tool.vendor}</span>
                     </label>
                     <ToolFound tool={tool} />
+                    {tool.installed && (
+                      <SignedIn
+                        state={found[tool.id]}
+                        onCheck={() => discover(tool.id)}
+                      />
+                    )}
                   </div>
                 </div>
               );
@@ -121,8 +130,30 @@ function ToolFound({ tool }: { tool: ToolInfo }) {
   );
 }
 
+/** Whether an installed tool is signed in, with the way to sign in if not. */
+function SignedIn(props: { state: Found | undefined; onCheck: () => void }) {
+  const result = props.state?.result;
+  if (!result)
+    return props.state?.asking ? (
+      <span className="working small" role="status">
+        <span className="dot" />
+        Checking the sign-in
+      </span>
+    ) : null;
+  if (result.signed_in === false)
+    return <SignInGuide tool={result.tool} onCheck={props.onCheck} />;
+  if (result.signed_in === true)
+    return (
+      <span className="status small">
+        <span className="dot ok" />
+        <span>Signed in{result.plan ? `, plan: ${result.plan}` : ""}</span>
+      </span>
+    );
+  return null;
+}
+
 /** Step 2: what each chosen tool reports about itself. */
-export function DiscoverStep({ state, tools, probes, probe, found, discover }: StepProps) {
+export function DiscoverStep({ state, probes, probe, found, discover }: StepProps) {
   const chosen = state.plans.filter((p) => p.enabled);
   const chosenTools = chosen.map((p) => p.tool).join(",");
 
@@ -150,7 +181,6 @@ export function DiscoverStep({ state, tools, probes, probe, found, discover }: S
       ) : (
         <div>
           {chosen.map((plan) => {
-            const info = tools?.find((t) => t.id === plan.tool);
             const tested = probes[plan.tool];
             const result = tested?.result;
             const asked = found[plan.tool];
@@ -184,7 +214,7 @@ export function DiscoverStep({ state, tools, probes, probe, found, discover }: S
                     </span>
                   )}
                   {asked?.result && (
-                    <Reported found={asked.result} hint={signInHint(info)} />
+                    <Reported found={asked.result} onCheck={() => discover(plan.tool)} />
                   )}
 
                   {tested?.running && (
@@ -210,7 +240,6 @@ export function DiscoverStep({ state, tools, probes, probe, found, discover }: S
                         <span className="dot bad" />
                         <span>Did not answer the test message. {result.message}</span>
                       </span>
-                      <span className="soft small">{signInHint(info)}</span>
                     </div>
                   )}
                 </div>
@@ -229,7 +258,7 @@ export function DiscoverStep({ state, tools, probes, probe, found, discover }: S
 }
 
 /** What one tool reported: sign-in, plan, limits, models. */
-function Reported({ found, hint }: { found: Discovery; hint: string }) {
+function Reported({ found, onCheck }: { found: Discovery; onCheck: () => void }) {
   if (found.problem && found.signed_in === null)
     return (
       <span className="status bad" role="status">
@@ -247,13 +276,7 @@ function Reported({ found, hint }: { found: Discovery; hint: string }) {
   return (
     <div className="stack tight">
       {found.signed_in === false ? (
-        <div className="stack tight" role="status">
-          <span className="status bad">
-            <span className="dot bad" />
-            <span>Not signed in.</span>
-          </span>
-          <span className="soft small">{hint}</span>
-        </div>
+        <SignInGuide tool={found.tool} onCheck={onCheck} />
       ) : (
         <span className="status" role="status">
           <span className={`dot ${found.signed_in ? "ok" : ""}`} />

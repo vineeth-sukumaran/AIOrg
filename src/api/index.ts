@@ -17,6 +17,7 @@ const desktop: Api = {
   newRepositoryLink: (product) => invoke("new_repository_link", { product }),
   checkRepository: (url) => invoke("check_repository", { url }),
   probeTool: (tool, model) => invoke("probe_tool", { tool, model }),
+  openSignIn: (tool) => invoke("open_sign_in", { tool }),
   discoverTool: (tool) => invoke("discover_tool", { tool }),
   discoveries: () => invoke("discoveries"),
   snapshot: () => invoke("snapshot"),

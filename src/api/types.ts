@@ -15,6 +15,15 @@ export interface ToolInfo {
   version: string | null;
   /** What to do when the tool is not on this PC. */
   install_hint: string;
+  /** The tool's own sign-in command, as it would be typed. */
+  sign_in_command: string | null;
+}
+
+/** A sign-in window that was opened. */
+export interface SignIn {
+  tool: ToolId;
+  /** What to do in the window. */
+  steps: string;
 }
 
 export interface PlanSetup {
@@ -215,6 +224,8 @@ export interface Api {
   newRepositoryLink(product: string): Promise<NewRepositoryLink>;
   checkRepository(address: string): Promise<RepositoryCheck>;
   probeTool(tool: ToolId, model: string | null): Promise<ProbeResult>;
+  /** Opens a window that runs the tool's own sign-in. */
+  openSignIn(tool: ToolId): Promise<SignIn>;
   /** Asks a tool about itself. Uses none of the customer's plan. */
   discoverTool(tool: ToolId): Promise<Discovery>;
   discoveries(): Promise<Discovery[]>;

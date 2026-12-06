@@ -88,6 +88,17 @@ Vendors often install their tool without adding it to the PATH, so
 extension of VS Code and similar editors, whichever was updated last. The
 setup screen says where each tool was found.
 
+## Signing in
+
+A tool can be installed and still signed out; each tool keeps its own
+sign-in, separate from the vendor's desktop or editor apps. The first setup
+step asks each installed tool, and for a signed-out one offers a button.
+`tools::signin` then opens a terminal window that runs the tool's own
+sign-in (`claude auth login --claudeai`, `codex login`, or `agy` itself).
+The customer completes it there and in the browser. The app starts the
+window and nothing more, and asks the tool again when the customer returns.
+Setup does not finish while a chosen tool reports itself signed out.
+
 ## What the tools report
 
 Nothing about a plan is typed in or fixed in the app. `Connector::discover`

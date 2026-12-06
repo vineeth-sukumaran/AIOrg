@@ -7,7 +7,7 @@ use aiorg_engine::chat::{Chat, ChatTurn};
 use aiorg_engine::engine::{ProbeResult, SetupView, Snapshot};
 use aiorg_engine::github::{GitInfo, NewRepositoryLink, RepositoryCheck};
 use aiorg_engine::setup::SetupState;
-use aiorg_engine::tools::{Discovery, ToolId, ToolInfo};
+use aiorg_engine::tools::{Discovery, SignIn, ToolId, ToolInfo};
 use aiorg_engine::work::{ChangeRequest, Urgency};
 use aiorg_engine::{Engine, EngineError};
 use serde::Serialize;
@@ -101,6 +101,12 @@ async fn probe_tool(
 }
 
 #[tauri::command]
+async fn open_sign_in(engine: State<'_, Shared>, tool: ToolId) -> CommandResult<SignIn> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.open_sign_in(tool)).await
+}
+
+#[tauri::command]
 async fn discover_tool(engine: State<'_, Shared>, tool: ToolId) -> CommandResult<Discovery> {
     let engine = engine.inner().clone();
     off_thread(move || engine.discover(tool)).await
@@ -166,6 +172,7 @@ pub fn run() {
             new_repository_link,
             check_repository,
             probe_tool,
+            open_sign_in,
             discover_tool,
             discoveries,
             snapshot,

@@ -4,6 +4,7 @@ import { Answer } from "../Answer";
 import { api, errorText, TOOL_NAMES } from "../api";
 import type { ChatTurn, ProductOwnerChoice } from "../api";
 import { toolAndModel, usageText } from "../format";
+import { SignInGuide } from "../setup/SignInGuide";
 
 /** The conversation between the customer and the product owner. */
 export function OwnerChat(props: {
@@ -15,7 +16,20 @@ export function OwnerChat(props: {
   /** The message being answered right now, shown until the answer arrives. */
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** True when a message failed and the tool then said it is signed out. */
+  const [signedOut, setSignedOut] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+
+  /** Asks the product owner's tool whether it is signed in. */
+  const checkSignIn = async () => {
+    if (!props.owner) return;
+    try {
+      const reported = await (await api()).discoverTool(props.owner.tool);
+      setSignedOut(reported.signed_in === false);
+    } catch {
+      setSignedOut(false);
+    }
+  };
 
   const load = async () => {
     try {
@@ -48,6 +62,7 @@ export function OwnerChat(props: {
       // Nothing was saved, so hand the message back for another try.
       setDraft(message);
       setError(errorText(e));
+      void checkSignIn();
     }
     setPending(null);
   };
@@ -111,6 +126,9 @@ export function OwnerChat(props: {
             <span className="dot bad" />
             <span>The message was not sent. {error}</span>
           </p>
+        )}
+        {signedOut && props.owner && (
+          <SignInGuide tool={props.owner.tool} onCheck={() => void checkSignIn()} />
         )}
         <label className="label" htmlFor="message">
           Your message
