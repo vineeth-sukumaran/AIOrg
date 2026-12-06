@@ -984,6 +984,10 @@ mod tests {
         let copy = tempfile::tempdir().unwrap();
         let target = copy.path().display().to_string();
         run_git(&["clone", "-q", &remote.path().display().to_string(), &target]);
+        // The records keep their line endings on every PC.
+        if let Ok(page) = std::fs::read_to_string(copy.path().join("product/rules.md")) {
+            assert!(!page.contains('\r'), "{page:?}");
+        }
         let listed = std::process::Command::new("git")
             .args(["-C", &target, "ls-files"])
             .output()

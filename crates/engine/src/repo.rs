@@ -214,8 +214,11 @@ mod tests {
         // Someone else copying the repository gets the records.
         let other = tempfile::tempdir().unwrap();
         prepare_workspace(other.path(), &remote.url).unwrap();
+        // Git on Windows may hand the lines out with its own endings.
         assert_eq!(
-            std::fs::read_to_string(other.path().join("product/rules.md")).unwrap(),
+            std::fs::read_to_string(other.path().join("product/rules.md"))
+                .unwrap()
+                .replace("\r\n", "\n"),
             "# Rules\n"
         );
         let log = git(Some(other.path()), &["log", "--format=%an: %s"]).unwrap();

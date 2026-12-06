@@ -252,6 +252,12 @@ impl Plan {
 
     pub fn files(&self, chat: &Chat, approved_by: &str) -> Vec<(String, String)> {
         let mut files = vec![
+            // The records read the same, byte for byte, on every PC,
+            // whatever the customer's Git does with line endings.
+            (
+                "product/.gitattributes".to_string(),
+                "* text eol=lf\n".to_string(),
+            ),
             ("product/README.md".to_string(), README.to_string()),
             (
                 "product/plan/plan.json".to_string(),
@@ -523,7 +529,8 @@ mod tests {
         chat.push_customer("I want a to-do list.");
 
         let files: BTreeMap<String, String> = p.files(&chat, "A Customer").into_iter().collect();
-        assert_eq!(files.len(), 7);
+        assert_eq!(files.len(), 8);
+        assert_eq!(files["product/.gitattributes"], "* text eol=lf\n");
         let features = &files["product/requirements/features.md"];
         assert!(features.contains("## F-002 List tasks"));
         assert!(features.contains("| F-003-A2 |"));
