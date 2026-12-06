@@ -33,17 +33,28 @@ impl Connector for Other {
                 "it is known to OmniForge only through a profile, and such tools run read-only in this version".into(),
             ));
         }
-        let program = which::which(&profile.command).map_err(|_| EngineError::ToolMissing {
-            tool: profile.name.clone(),
-        })?;
+        let mut program =
+            process::find_command(&profile.command).ok_or_else(|| EngineError::ToolMissing {
+                tool: profile.name.clone(),
+            })?;
 
-        let mut args = profile.arguments(request.model.as_deref());
         let prompt = request.prompt_with_role_card();
-        let stdin = match profile.prompt {
-            PromptVia::Stdin => Some(prompt.as_str()),
+        let (args, stdin) = match profile.prompt {
+            PromptVia::Stdin => (
+                profile.arguments(request.model.as_deref()),
+                Some(prompt.as_str()),
+            ),
             PromptVia::Argument => {
-                args.push(prompt.clone());
-                None
+                // A batch file cannot take a long prompt as an argument, so
+                // the program behind an npm launcher is started directly.
+                let (direct, mut args) = process::direct_start(&program).ok_or_else(|| {
+                    failed(
+                        "it is started through a batch file, which cannot take a prompt as an argument. Install the tool's own program instead".into(),
+                    )
+                })?;
+                program = direct;
+                args.extend(profile.arguments_with_prompt(request.model.as_deref(), &prompt));
+                (args, None)
             }
         };
         let output = process::run(

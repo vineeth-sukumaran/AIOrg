@@ -339,7 +339,7 @@ pub(crate) fn windows_command_line(title: &str, program: &Path, args: &[&str]) -
 }
 
 #[cfg(windows)]
-fn terminal_command(title: &str, program: &Path, args: &[&str]) -> Option<Command> {
+pub(crate) fn terminal_command(title: &str, program: &Path, args: &[&str]) -> Option<Command> {
     use std::os::windows::process::CommandExt;
     const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
     let mut command = Command::new("cmd.exe");
@@ -363,7 +363,7 @@ pub(crate) const LINUX_TERMINALS: [(&str, &[&str]); 7] = [
 ];
 
 #[cfg(not(windows))]
-fn terminal_command(_title: &str, program: &Path, args: &[&str]) -> Option<Command> {
+pub(crate) fn terminal_command(_title: &str, program: &Path, args: &[&str]) -> Option<Command> {
     LINUX_TERMINALS.iter().find_map(|(terminal, option)| {
         let terminal = which::which(terminal).ok()?;
         let mut command = Command::new(terminal);

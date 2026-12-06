@@ -59,6 +59,9 @@ pub struct Engine {
     /// What each seat is doing right now, by seat id. Only in memory: a
     /// seat is working exactly while one of its sessions runs.
     working: Mutex<HashMap<String, String>>,
+    /// The windows opened for known tools (install, sign-in, update), by
+    /// tool id, so the app can tell when the customer has closed one.
+    windows: Mutex<HashMap<String, std::process::Child>>,
     /// When set, records are committed on this PC and not sent to GitHub.
     /// Set by OMNIFORGE_KEEP_LOCAL, for test runs.
     keep_records_local: bool,
@@ -213,6 +216,7 @@ impl Engine {
             connectors,
             write: Mutex::new(()),
             working: Mutex::new(HashMap::new()),
+            windows: Mutex::new(HashMap::new()),
             keep_records_local: std::env::var_os("OMNIFORGE_KEEP_LOCAL").is_some(),
             git_remote: std::env::var("OMNIFORGE_TEST_REPOSITORY")
                 .ok()
@@ -436,9 +440,10 @@ impl Engine {
             ));
         }
         let command = command.trim();
-        let program = which::which(command).map_err(|_| {
-            EngineError::Rule(format!(
-                "{command} was not found on this PC. Enter the command as you would type it in a terminal"
+        let program = tools::process::find_command(command).ok_or_else(|| {
+            EngineError::Rule(tools::known::not_found(
+                command,
+                &tools::known::installed_programs(),
             ))
         })?;
         let stem = program
@@ -809,6 +814,36 @@ impl Engine {
         results.push(result.clone());
         self.store.save(INTERVIEWS, &results)?;
         Ok(result)
+    }
+
+    /// Looks for the tools the app knows by name but has no connector
+    /// for. Runs no session.
+    pub fn known_tools(&self) -> Vec<tools::known::KnownTool> {
+        tools::known::look()
+    }
+
+    /// Opens a window that installs, signs in to or updates a known tool
+    /// with its maker's own command.
+    pub fn open_known(&self, id: &str, action: tools::known::Action) -> Result<tools::Opened> {
+        let (opened, child) = tools::known::open(id, action)?;
+        self.windows
+            .lock()
+            .expect("windows lock")
+            .insert(id.to_string(), child);
+        Ok(opened)
+    }
+
+    /// Whether the window last opened for a known tool is still open.
+    pub fn known_window_open(&self, id: &str) -> bool {
+        let mut windows = self.windows.lock().expect("windows lock");
+        let open = match windows.get_mut(id) {
+            Some(child) => matches!(child.try_wait(), Ok(None)),
+            None => false,
+        };
+        if !open {
+            windows.remove(id);
+        }
+        open
     }
 
     /// Opens a window that runs a tool's own update, for a tool that said
@@ -2020,7 +2055,7 @@ mod tests {
             missing
                 .unwrap_err()
                 .to_string()
-                .contains("was not found on this PC")
+                .contains("there is no command named omniforge-no-such-tool")
         );
 
         // git stands in for a tool with a help text.

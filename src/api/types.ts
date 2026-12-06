@@ -211,6 +211,24 @@ export interface TestResult {
   needs_update: boolean;
 }
 
+/** A tool the app knows by name, as it stands on this PC. */
+export interface KnownTool {
+  id: string;
+  name: string;
+  maker: string;
+  command: string;
+  /** Where the command is, when it is on this PC. */
+  path: string | null;
+  version: string | null;
+  /** Installed desktop programs of the same maker; not the tool itself. */
+  apps: string[];
+  /** The command that installs it, if this PC has what it needs. */
+  install_command: string | null;
+  page: string;
+}
+
+export type KnownAction = "Install" | "SignIn" | "Update";
+
 /** One model in the search for the strongest. */
 export interface Contender {
   tool: ToolId;
@@ -438,6 +456,12 @@ export interface Api {
   openInstall(tool: ToolId): Promise<Opened>;
   /** Opens a window that runs a tool's own update. */
   openUpdate(tool: ToolId): Promise<Opened>;
+  /** Looks for the tools the app knows by name but has no connector for. */
+  knownTools(): Promise<KnownTool[]>;
+  /** Opens a window that installs, signs in to or updates a known tool. */
+  openKnown(id: string, action: KnownAction): Promise<Opened>;
+  /** Whether the window last opened for a known tool is still open. */
+  knownWindowOpen(id: string): Promise<boolean>;
   /** Gives a model the entrance test. This runs one session of the tool. */
   entranceTest(tool: ToolId, model: string | null): Promise<TestResult>;
   entranceResults(): Promise<TestResult[]>;

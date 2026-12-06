@@ -62,7 +62,11 @@ pub struct Profile {
 
 /// Words in an argument that mean the tool's own safety checks would be
 /// switched off. A profile with one of them is refused.
-const UNSAFE_WORDS: [&str; 7] = [
+/// Where a profile's arguments take the prompt.
+const PROMPT_PLACE: &str = "{prompt}";
+
+const UNSAFE_WORDS: [&str; 8] = [
+    "always-approve",
     "dangerous",
     "skip-permission",
     "bypass",
@@ -82,11 +86,36 @@ impl Profile {
         args
     }
 
+    /// The arguments for one run with the prompt in them, for a tool that
+    /// takes its prompt as an argument. The prompt goes where the profile
+    /// says `{prompt}`. Without that it follows the tool's own arguments
+    /// and comes before the ones that choose a model, so that an option
+    /// such as `-p` at the end is followed by the prompt.
+    pub fn arguments_with_prompt(&self, model: Option<&str>, prompt: &str) -> Vec<String> {
+        let placed = self.args.iter().any(|a| a.contains(PROMPT_PLACE));
+        let mut args: Vec<String> = self
+            .args
+            .iter()
+            .map(|a| a.replace(PROMPT_PLACE, prompt))
+            .collect();
+        if !placed {
+            args.push(prompt.to_string());
+        }
+        if let Some(model) = model {
+            args.extend(self.model_args.iter().map(|a| a.replace("{model}", model)));
+        }
+        args
+    }
+
     /// The command as the customer would type it, for them to read before
     /// they accept the profile.
     pub fn command_line(&self) -> String {
         let mut line = self.command.clone();
-        for arg in self.arguments(Some("<model>")) {
+        let shown = match self.prompt {
+            PromptVia::Stdin => self.arguments(Some("<model>")),
+            PromptVia::Argument => self.arguments_with_prompt(Some("<model>"), "<the prompt>"),
+        };
+        for arg in shown {
             line.push(' ');
             if arg.contains(' ') {
                 line.push_str(&format!("\"{arg}\""));
@@ -96,7 +125,7 @@ impl Profile {
         }
         match self.prompt {
             PromptVia::Stdin => line.push_str("   (the prompt goes in on standard input)"),
-            PromptVia::Argument => line.push_str(" \"<the prompt>\""),
+            PromptVia::Argument => {}
         }
         line
     }
@@ -198,7 +227,7 @@ Answer with one JSON object and nothing else:
 - "help_for": if you first need the help text of a subcommand, name the subcommand here (for example ["run"]) and leave the rest empty. You will be asked again with that text.
 - "args": the arguments for one unattended run, without the prompt and without a model. Prefer a machine-readable output format if the tool has one. Never include an option that switches off permission checks, approvals or a sandbox.
 - "model_args": the arguments that choose a model, with {model} where its name goes, or [] if the tool has no such option.
-- "prompt": "stdin" if the tool reads the prompt from standard input, otherwise "argument"; the prompt is then added as the last argument.
+- "prompt": "stdin" if the help text says the tool reads the prompt from standard input; prefer that, because a long prompt is safer there. Otherwise "argument": put {prompt} in "args" where the prompt goes, for example ["-p", "{prompt}", "--json"]. The tool is run as: the command, then "args", then "model_args".
 - "output": {"kind": "text"} if the answer is printed as plain text. {"kind": "json", "answer": "path.to.text"} if one JSON object is printed. {"kind": "jsonl", "field": "type", "value": "text", "answer": "path.to.text"} if one JSON object is printed per line and the answer is in the lines where the field has that value.
 - "models": model names the help text lists, if it lists any.
 "#;
@@ -357,6 +386,46 @@ mod tests {
                 .as_deref(),
             Some(" READY ")
         );
+    }
+
+    #[test]
+    fn a_prompt_given_as_an_argument_goes_where_the_profile_says() {
+        // The place is named: the prompt goes exactly there.
+        let placed = ready(
+            r#"{"name": "T", "args": ["-p", "{prompt}", "--json"], "model_args": ["-m", "{model}"],
+                "prompt": "argument", "output": {"kind": "text"}}"#,
+        );
+        assert_eq!(
+            placed.arguments_with_prompt(Some("big"), "say hello"),
+            ["-p", "say hello", "--json", "-m", "big"]
+        );
+        assert_eq!(
+            placed.command_line(),
+            "mytool -p \"<the prompt>\" --json -m <model>"
+        );
+        // No place named: the prompt follows the tool's own arguments, so
+        // an option such as -p at their end is followed by the prompt and
+        // not by the option that chooses a model.
+        let last = ready(
+            r#"{"name": "T", "args": ["--plain", "-p"], "model_args": ["-m", "{model}"],
+                "prompt": "argument", "output": {"kind": "text"}}"#,
+        );
+        assert_eq!(
+            last.arguments_with_prompt(Some("big"), "say hello"),
+            ["--plain", "-p", "say hello", "-m", "big"]
+        );
+        assert_eq!(
+            last.arguments_with_prompt(None, "say hello"),
+            ["--plain", "-p", "say hello"]
+        );
+        // Grok Build's sign-off on every tool call is never accepted.
+        let refused = read(
+            r#"{"name": "T", "args": ["--always-approve", "-p"], "prompt": "argument", "output": {"kind": "text"}}"#,
+            "mytool",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(refused.contains("always-approve"), "{refused}");
     }
 
     #[test]

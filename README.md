@@ -34,6 +34,13 @@ Private and proprietary. See `LICENSE`.
      tool. A missing tool has an Install button that runs its maker's own
      command in a window, and a missing key has a button that opens a
      window to enter it (Windows; on Linux the app says how to set it).
+     Any other AI tool that runs from a command line is added on the same
+     step by its command: a model you have connected reads the tool's own
+     help text and proposes how to run it, the app runs it once, and you
+     accept it. A few tools are known by name (Grok Build so far): the app
+     looks for them, tells the maker's desktop app apart from the
+     command-line tool, and has buttons that install, sign in to and
+     update the tool with the maker's own commands.
   2. **Discover.** Asks each chosen tool about itself and shows what it
      reports: whether it is signed in, your plan, its models, how much of
      the plan is left and any prepaid credits. Nothing is typed in, and
@@ -50,9 +57,6 @@ Private and proprietary. See `LICENSE`.
      model among those your tools offer and compare them blind: they
      answer one task, and the answers are marked without the marker
      knowing whose they are. You see the sources and the marks and choose.
-     The same step connects a command-line tool the app does not know: the
-     chosen model reads the tool's help text and proposes how to run it,
-     and you test and accept it.
   4. **Reserve.** You set how much of each subscription OmniForge may use.
 - A conversation with the product owner, run through Claude Code, Codex or
   Antigravity with your own sign-in.

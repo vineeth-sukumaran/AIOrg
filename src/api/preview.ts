@@ -479,6 +479,23 @@ export const preview: Api = {
   openInstall: async (tool) => ({
     steps: `A window opens and installs ${tool}. When it has finished, close it and choose Look again.`,
   }),
+  knownTools: async () => [
+    {
+      id: "sample",
+      name: "Sample Agent",
+      maker: "Sample Maker",
+      command: "sample-agent",
+      path: null,
+      version: null,
+      apps: ["Sample Desktop 1.0"],
+      install_command: "npm install -g sample-agent",
+      page: "https://example.com/sample-agent",
+    },
+  ],
+  openKnown: async () => ({
+    steps: "A window opens. When it has finished, press a key in the window to close it.",
+  }),
+  knownWindowOpen: async () => false,
   openUpdate: async (tool) => ({
     steps: `A window opens and ${tool} updates itself. When it has finished, press a key in the window to close it.`,
   }),

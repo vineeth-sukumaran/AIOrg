@@ -27,6 +27,81 @@ impl Output {
     }
 }
 
+/// Finds a command the way a terminal would. A tool installed while the
+/// app is open may have added its folder to the search path after the app
+/// read it, so on Windows the path as it is saved now is searched as well.
+pub fn find_command(command: &str) -> Option<std::path::PathBuf> {
+    if let Ok(found) = which::which(command) {
+        return Some(found);
+    }
+    let saved = saved_search_path()?;
+    let here = std::env::current_dir().ok()?;
+    which::which_in(command, Some(saved), here).ok()
+}
+
+/// The search path Windows has saved for this PC and this account.
+#[cfg(windows)]
+fn saved_search_path() -> Option<String> {
+    const SCRIPT: &str = "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' +         [Environment]::GetEnvironmentVariable('Path','User')";
+    let powershell = which::which("powershell").ok()?;
+    let out = run(
+        &powershell,
+        &[
+            "-NoProfile".to_string(),
+            "-Command".to_string(),
+            SCRIPT.to_string(),
+        ],
+        None,
+        &[],
+        None,
+        Duration::from_secs(20),
+    )
+    .ok()??;
+    let path = out.stdout.trim().to_string();
+    (!path.is_empty()).then_some(path)
+}
+
+#[cfg(not(windows))]
+fn saved_search_path() -> Option<String> {
+    // On Linux a running program sees the same search path a new one would.
+    None
+}
+
+/// The script an npm launcher file starts, relative to the launcher's
+/// folder. npm puts a small batch file on the search path for every tool
+/// it installs; a batch file cannot take a long prompt as an argument, so
+/// the script is started with Node directly instead.
+///
+/// The launcher's last line reads:
+/// `... "%_prog%"  "%dp0%\node_modules\pkg\bin\tool" %*`
+pub fn npm_launcher_script(launcher: &str) -> Option<String> {
+    let line = launcher.lines().rev().find(|l| l.contains("%*"))?;
+    let before = line.split("%*").next()?.trim_end();
+    let quoted = before.strip_suffix('"')?;
+    let script = quoted.rsplit('"').next()?;
+    let relative = script.strip_prefix("%dp0%\\")?;
+    (!relative.is_empty()).then(|| relative.to_string())
+}
+
+/// How to start `program` so that any text can be passed as an argument:
+/// the program itself, or Node with the script behind an npm launcher.
+pub fn direct_start(program: &Path) -> Option<(std::path::PathBuf, Vec<String>)> {
+    let ending = program
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if ending != "cmd" && ending != "bat" {
+        return Some((program.to_path_buf(), Vec::new()));
+    }
+    let folder = program.parent()?;
+    let script = npm_launcher_script(&std::fs::read_to_string(program).ok()?)?;
+    let node = [folder.join("node.exe")]
+        .into_iter()
+        .find(|p| p.is_file())
+        .or_else(|| which::which("node").ok())?;
+    Some((node, vec![folder.join(script).display().to_string()]))
+}
+
 /// Runs `program` and waits for it, at most `timeout`.
 ///
 /// Returns `Ok(None)` when the time limit was reached; the program and
@@ -246,6 +321,7 @@ fn stop_tree(child: &mut Child) {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
     use std::path::PathBuf;
 
     fn sh() -> PathBuf {
@@ -371,5 +447,24 @@ mod tests {
         .unwrap();
         assert_eq!(out.stdout.trim(), "done");
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn the_script_behind_an_npm_launcher_is_found() {
+        // As npm 10 writes the launcher for a package's command.
+        let launcher = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n) ELSE (\r\n  SET \"_prog=node\"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@maker\\tool\\bin\\tool\" %*\r\n";
+        assert_eq!(
+            npm_launcher_script(launcher).as_deref(),
+            Some("node_modules\\@maker\\tool\\bin\\tool")
+        );
+        // Another batch file is left alone.
+        assert_eq!(npm_launcher_script("@echo off\r\necho hello\r\n"), None);
+        assert_eq!(
+            npm_launcher_script("@echo off\r\ncall other.exe %*\r\n"),
+            None
+        );
+        // A program that is not a batch file starts as it is.
+        let plain = Path::new("/usr/bin/tool");
+        assert_eq!(direct_start(plain), Some((plain.to_path_buf(), Vec::new())));
     }
 }

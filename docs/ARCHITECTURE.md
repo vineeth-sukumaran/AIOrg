@@ -122,6 +122,34 @@ Vendors often install their tool without adding it to the PATH, so
 extension of VS Code and similar editors, whichever was updated last. The
 setup screen says where each tool was found.
 
+## Tools known by name, and any other tool
+
+The app has connectors for four tools. Every other command-line AI tool
+comes in through a profile (`profile`, run by `tools::other`): on the first
+setup step the customer gives the command, a model that has passed the
+entrance test reads the tool's help text and proposes how to run it, the
+app runs it once, and the customer accepts it. If no model has passed the
+test yet, the first chosen and signed-in tool takes it then.
+
+`tools::known` is a short table of tools the app knows by name: the maker,
+the command, the npm package, and the tool's own sign-in and update
+commands. It does not say how to run a tool; that is still read from the
+help text on the customer's PC, because these tools change often. For a
+known tool the app looks on the PC, and where it finds only the maker's
+desktop program (by its name among the installed programs) it says that a
+desktop app cannot be started and offers to install the command-line tool.
+The windows it opens for install, sign-in and update are kept
+(`Engine::known_window_open`), so the window sees when the customer closes
+one and carries on: it looks for the tool again, or tests it again.
+
+A prompt that a tool takes as an argument goes where the profile says
+`{prompt}`, or after the tool's own arguments and before the ones that
+choose a model. npm installs a tool behind a batch file on Windows, which
+cannot take a long prompt as an argument; `process::direct_start` then
+starts the script behind it with Node. A tool installed while the app is
+open is found through the search path as Windows has it saved now
+(`process::find_command`).
+
 ## Signing in
 
 A tool can be installed and still signed out; each tool keeps its own

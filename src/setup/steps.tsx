@@ -84,6 +84,21 @@ export function ConnectStep({
         )}
       </section>
 
+      <OtherTools
+        profiles={state.profiles}
+        usable={state.plans
+          .filter(
+            (p) =>
+              p.enabled &&
+              p.tool !== "OpenCode" &&
+              p.tool !== "Other" &&
+              found[p.tool]?.result?.signed_in === true,
+          )
+          .map((p) => p.tool)}
+        prefer={state.product_owner}
+        onChange={(profiles) => change({ profiles })}
+      />
+
       <Services
         services={state.services}
         carriers={CARRIERS.filter(
@@ -575,13 +590,6 @@ export function OwnerStep({
           tool={owner.tool}
           model={owner.model}
           onChoose={(tool, model) => change({ product_owner: { tool, model } })}
-        />
-      )}
-      {owner && (
-        <OtherTools
-          profiles={state.profiles}
-          reader={owner}
-          onChange={(profiles) => change({ profiles })}
         />
       )}
     </>

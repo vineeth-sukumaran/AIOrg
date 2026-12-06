@@ -21,6 +21,9 @@ const desktop: Api = {
   openKeyEntry: (variable, service) => invoke("open_key_entry", { variable, service }),
   openInstall: (tool) => invoke("open_install", { tool }),
   openUpdate: (tool) => invoke("open_update", { tool }),
+  knownTools: () => invoke("known_tools"),
+  openKnown: (id, action) => invoke("open_known", { id, action }),
+  knownWindowOpen: (id) => invoke("known_window_open", { id }),
   entranceTest: (tool, model) => invoke("entrance_test", { tool, model }),
   entranceResults: () => invoke("entrance_results"),
   findStrongest: (tool, model) => invoke("find_strongest", { tool, model }),
@@ -66,7 +69,9 @@ export function api(): Promise<Api> {
 
 /** Turns anything thrown by a command into a sentence for the screen. */
 export function errorText(e: unknown): string {
-  if (typeof e === "string") return e;
-  if (e instanceof Error) return e.message;
+  // A refusal by a rule of the app is already a sentence for the customer.
+  const plain = (s: string) => s.replace(/^not allowed: /, "");
+  if (typeof e === "string") return plain(e);
+  if (e instanceof Error) return plain(e.message);
   return "Something went wrong. Try again.";
 }
