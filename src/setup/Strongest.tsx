@@ -121,6 +121,23 @@ export function Strongest(props: {
               );
             })}
           </ul>
+          {result.missing.length > 0 && (
+            <div className="stack tight">
+              <span className="status">
+                <span className="dot busy" />
+                <span>Could not take part, because none of your tools offers it:</span>
+              </span>
+              <ul className="plain small">
+                {result.missing.map((m) => (
+                  <li key={`${m.maker}-${m.model}`}>
+                    <strong>{m.model}</strong>
+                    {m.maker && ` (${m.maker})`}
+                    {m.why && `: ${m.why}`}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {result.task && (
             <details className="small">
               <summary>The task and how it was marked</summary>

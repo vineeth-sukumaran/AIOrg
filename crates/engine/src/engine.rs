@@ -399,10 +399,17 @@ impl Engine {
                     }
                 }
             }
-            if !models.is_empty() {
+            // A signed-in tool that lists no models (Claude Code) still
+            // takes part: the searching model names its model.
+            let signed_out = reported
+                .iter()
+                .any(|d| d.tool == plan.tool && d.signed_in == Some(false));
+            let open = models.is_empty() && plan.tool == ToolId::ClaudeCode && !signed_out;
+            if !models.is_empty() || open {
                 offered.push(Offered {
                     tool: plan.tool,
                     models,
+                    open,
                 });
             }
         }
@@ -577,7 +584,7 @@ impl Engine {
             frontier::search_request(&offered),
             SEARCH_TIMEOUT,
         )?;
-        let mut contenders = frontier::read_search(&found.text, &offered)?;
+        let (mut contenders, missing) = frontier::read_search(&found.text, &offered)?;
 
         // Every contender takes the entrance test, unless it has passed.
         for contender in &mut contenders {
@@ -601,6 +608,7 @@ impl Engine {
             guide: Vec::new(),
             contenders,
             proposed: None,
+            missing,
         };
         let in_the_running: Vec<usize> = comparison
             .contenders
@@ -1491,7 +1499,8 @@ mod tests {
                     r#"{"choices": [
                         {"tool": "Claude Code", "model": "big", "why": "Newest.", "source": "https://one.example/models"},
                         {"tool": "Codex", "model": "big", "why": "Most capable.", "source": "https://two.example/models"},
-                        {"tool": "Codex", "model": "huge", "why": "Made up.", "source": ""}]}"#
+                        {"tool": "Codex", "model": "huge", "why": "Made up.", "source": ""}],
+                      "missing": [{"maker": "Third Maker", "model": "Giant 9", "why": "No tool here offers it."}]}"#
                         .to_string()
                 } else if request.prompt.starts_with("Write one task to compare") {
                     r#"{"task": "Plan a release.", "guide": ["1", "2", "3", "4", "5", "6", "7", "8"]}"#
@@ -1825,6 +1834,7 @@ mod tests {
         assert_eq!(names, ["Claude Code big", "Codex big"]);
         assert!(found.contenders.iter().all(|c| c.passed_test));
         assert_eq!(found.task.as_deref(), Some("Plan a release."));
+        assert_eq!(found.missing[0].model, "Giant 9");
 
         // Sessions: search, two entrance tests, the task, two answers
         // ("answer 5" and "answer 6"), the marking. The later answer has

@@ -24,6 +24,19 @@ pub struct Offered {
     pub tool: ToolId,
     /// Each model's id as it is kept, and the name shown to people.
     pub models: Vec<(String, String)>,
+    /// True for a tool that does not list its models. The searching model
+    /// then names one, and the entrance test shows whether the tool
+    /// really takes that name.
+    pub open: bool,
+}
+
+/// A maker's strongest model that none of the customer's tools offers.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Missing {
+    pub maker: String,
+    pub model: String,
+    pub why: String,
 }
 
 /// One model in the comparison.
@@ -59,6 +72,10 @@ pub struct Comparison {
     pub contenders: Vec<Contender>,
     /// Position of the proposed model among the contenders.
     pub proposed: Option<usize>,
+    /// Makers' strongest models that could not take part, because no tool
+    /// the customer has offers them.
+    #[serde(default)]
+    pub missing: Vec<Missing>,
 }
 
 /// How many models are compared at most. Each costs two sessions.
@@ -72,6 +89,11 @@ pub fn search_request(offered: &[Offered]) -> String {
         for (id, name) in &tool.models {
             request.push_str(&format!("- {id}: {name}\n"));
         }
+        if tool.open {
+            request.push_str(
+                "- (This tool does not list its models. Give the name its maker's documentation uses for this tool's model option.)\n",
+            );
+        }
     }
     request
 }
@@ -79,7 +101,9 @@ pub fn search_request(offered: &[Offered]) -> String {
 const SEARCH_REQUEST: &str = r#"Use web search. For each tool below, find which of its listed models is its maker's strongest general model today, going by the maker's own pages. Where a tool lists models of more than one maker, choose one model for each maker. Choose only ids that are listed, written exactly as listed. Do not run commands and do not change files.
 
 Answer with one JSON object and nothing else:
-{"choices": [{"tool": "the tool's name as listed", "model": "the id as listed", "why": "one sentence", "source": "the address of the page you read"}]}
+{"choices": [{"tool": "the tool's name as listed", "model": "the id as listed", "why": "one sentence", "source": "the address of the page you read"}], "missing": [{"maker": "", "model": "", "why": "one sentence"}]}
+
+Under "missing", name a maker's strongest model when none of the tools lists it, so that the customer learns it could not take part.
 
 If you cannot search the web in this session, answer {"choices": [], "problem": "why not"} and do not guess.
 "#;
@@ -88,6 +112,7 @@ If you cannot search the web in this session, answer {"choices": [], "problem": 
 #[serde(default)]
 struct Searched {
     choices: Vec<Choice>,
+    missing: Vec<Missing>,
     problem: String,
 }
 
@@ -121,8 +146,14 @@ fn json_in<T: for<'a> Deserialize<'a>>(answer: &str, what: &str) -> Result<T> {
 /// Reads the search answer and keeps only choices the tools really offer.
 /// A model the searching model made up, or one from a tool the customer
 /// did not choose, is dropped.
-pub fn read_search(answer: &str, offered: &[Offered]) -> Result<Vec<Contender>> {
+pub fn read_search(answer: &str, offered: &[Offered]) -> Result<(Vec<Contender>, Vec<Missing>)> {
     let searched: Searched = json_in(answer, "the search result")?;
+    let missing: Vec<Missing> = searched
+        .missing
+        .into_iter()
+        .filter(|m| !m.model.trim().is_empty())
+        .take(6)
+        .collect();
     if searched.choices.is_empty() {
         let why = if searched.problem.trim().is_empty() {
             "it named no model".to_string()
@@ -141,9 +172,21 @@ pub fn read_search(answer: &str, offered: &[Offered]) -> Result<Vec<Contender>> 
         else {
             continue;
         };
-        let Some((id, name)) = tool.models.iter().find(|(id, _)| id == choice.model.trim()) else {
+        let named = choice.model.trim();
+        // A tool that lists no models takes a name on trust for now; the
+        // entrance test shows whether the tool accepts it.
+        let plain_name = !named.is_empty()
+            && named.len() <= 80
+            && named
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || ".-_:/[]".contains(c));
+        let listed = tool.models.iter().find(|(id, _)| id == named).cloned();
+        let Some((id, name)) = listed
+            .or_else(|| (tool.open && plain_name).then(|| (named.to_string(), named.to_string())))
+        else {
             continue;
         };
+        let (id, name) = (&id, &name);
         if found.iter().any(|c| c.tool == tool.tool && &c.model == id) {
             continue;
         }
@@ -171,7 +214,7 @@ pub fn read_search(answer: &str, offered: &[Offered]) -> Result<Vec<Contender>> 
             "the search named only models your tools do not offer".into(),
         ));
     }
-    Ok(found)
+    Ok((found, missing))
 }
 
 /// The task the contenders answer, with how it is marked.
@@ -324,10 +367,12 @@ mod tests {
                     ("sol".into(), "Sol".into()),
                     ("astra".into(), "Astra".into()),
                 ],
+                open: false,
             },
             Offered {
                 tool: ToolId::Antigravity,
                 models: vec![("neon-high".into(), "Neon (High)".into())],
+                open: false,
             },
         ]
     }
@@ -348,7 +393,8 @@ mod tests {
             {"tool": "Antigravity", "model": "neon-high", "why": "Flagship.", "source": "javascript:alert(1)"},
             {"tool": "Codex", "model": "astra", "why": "Twice.", "source": ""}
         ]}"#;
-        let found = read_search(answer, &offered()).unwrap();
+        let (found, missing) = read_search(answer, &offered()).unwrap();
+        assert!(missing.is_empty());
         let names: Vec<&str> = found.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["Astra", "Neon (High)"]);
         assert_eq!(
@@ -357,6 +403,34 @@ mod tests {
         );
         // An address that is not a web page is not shown as a source.
         assert_eq!(found[1].source, None);
+    }
+
+    #[test]
+    fn a_tool_without_a_list_takes_a_named_model_and_unreachable_ones_are_told() {
+        let mut tools = offered();
+        tools.push(Offered {
+            tool: ToolId::ClaudeCode,
+            models: Vec::new(),
+            open: true,
+        });
+        assert!(
+            search_request(&tools)
+                .contains("Tool: Claude Code\n- (This tool does not list its models.")
+        );
+
+        let answer = r#"{"choices": [
+            {"tool": "Claude Code", "model": "big-model-5", "why": "The maker's flagship.", "source": "https://maker.example"},
+            {"tool": "Claude Code", "model": "rm -rf / ; echo", "why": "Not a model name.", "source": ""},
+            {"tool": "Codex", "model": "big-model-5", "why": "Not listed by this tool.", "source": ""}],
+          "missing": [{"maker": "Other Maker", "model": "Giant 9", "why": "No tool here offers it."}, {"maker": "x", "model": " "}]}"#;
+        let (found, missing) = read_search(answer, &tools).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            (found[0].tool, found[0].model.as_str()),
+            (ToolId::ClaudeCode, "big-model-5")
+        );
+        assert_eq!(missing.len(), 1);
+        assert_eq!(missing[0].model, "Giant 9");
     }
 
     #[test]

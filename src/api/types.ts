@@ -236,6 +236,8 @@ export interface Comparison {
   contenders: Contender[];
   /** Position of the proposed model among the contenders. */
   proposed: number | null;
+  /** Makers' strongest models that no tool the customer has offers. */
+  missing: { maker: string; model: string; why: string }[];
 }
 
 export interface ProbeResult {

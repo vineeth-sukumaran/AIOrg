@@ -447,6 +447,7 @@ export const preview: Api = {
         { tool: "Codex", model: "standin-deep", name: "Standin Deep", why: "The maker's flagship.", source: "https://example.com/flagship", passed_test: true, points: 5, note: "Meets every point.", seconds: 58, usage, problem: null },
       ],
       proposed: 1,
+      missing: [{ maker: "Sample Maker", model: "Sample Giant", why: "None of your tools lists it." }],
     };
     for (const c of compared.contenders) {
       tested = tested.filter((r) => !(r.tool === c.tool && r.model === c.model));
