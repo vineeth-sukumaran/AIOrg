@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { Line } from "../Answer";
 import { api, errorText } from "../api";
 import type { Part, Plan as PlanData, ProductOwnerChoice, Snapshot } from "../api";
 import { repoName, when } from "../format";
@@ -152,14 +153,18 @@ export function Plan(props: {
 
       {plan && (
         <>
-          <p>{plan.summary}</p>
+          <p>
+            <Line text={plan.summary} />
+          </p>
 
           {plan.open_questions.length > 0 && (
             <section className="stack tight">
               <h2>Open questions</h2>
               <ul className="plain">
                 {plan.open_questions.map((q, i) => (
-                  <li key={i}>{q}</li>
+                  <li key={i}>
+                    <Line text={q} />
+                  </li>
                 ))}
               </ul>
               <p className="soft small">
@@ -258,12 +263,16 @@ function Features({ plan }: { plan: PlanData }) {
           <h3>
             <span className="ref">{feature.id}</span> {feature.name}
           </h3>
-          <p>{feature.description}</p>
+          <p>
+            <Line text={feature.description} />
+          </p>
           <dl className="examples">
             {feature.examples.map((example) => (
               <div key={example.id}>
                 <dt className="ref">{example.id}</dt>
-                <dd>{example.text}</dd>
+                <dd>
+                  <Line text={example.text} />
+                </dd>
               </div>
             ))}
           </dl>
@@ -306,7 +315,9 @@ function Rules({ plan }: { plan: PlanData }) {
       {plan.rules.length > 0 ? (
         <ul className="plain">
           {plan.rules.map((rule, i) => (
-            <li key={i}>{rule}</li>
+            <li key={i}>
+              <Line text={rule} />
+            </li>
           ))}
         </ul>
       ) : (
@@ -315,7 +326,11 @@ function Rules({ plan }: { plan: PlanData }) {
 
       <div className="stack tight">
         <h3>Industry: {industry.name}</h3>
-        {industry.why && <p>{industry.why}</p>}
+        {industry.why && (
+          <p>
+            <Line text={industry.why} />
+          </p>
+        )}
         <dl className="facts wide">
           {industry.standards.length > 0 && (
             <>
@@ -326,7 +341,9 @@ function Rules({ plan }: { plan: PlanData }) {
           {industry.rigour && (
             <>
               <dt>How careful the work must be</dt>
-              <dd>{industry.rigour}</dd>
+              <dd>
+                <Line text={industry.rigour} />
+              </dd>
             </>
           )}
           {industry.extra_roles.length > 0 && (

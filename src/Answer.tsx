@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 
-import { parseMarkdown } from "./markdownParse";
+import { parseInline, parseMarkdown } from "./markdownParse";
 import type { Inline } from "./markdownParse";
 
 function Parts({ parts }: { parts: Inline[] }) {
@@ -44,6 +44,14 @@ function Lines({ lines }: { lines: Inline[][] }) {
 }
 
 /**
+ * Draws one line an AI model wrote, such as a rule or an example in the
+ * plan, with its `code` and **bold** shown as such.
+ */
+export function Line({ text }: { text: string }) {
+  return <Parts parts={parseInline(text)} />;
+}
+
+/**
  * Draws an AI model's answer. The text is only ever placed as text, so
  * nothing in an answer can run or change the window.
  */
@@ -63,6 +71,33 @@ export function Answer({ text }: { text: string }) {
               <pre key={i}>
                 <code>{block.text}</code>
               </pre>
+            );
+          case "table":
+            return (
+              <div key={i} className="answer-table">
+                <table>
+                  <thead>
+                    <tr>
+                      {block.head.map((cell, c) => (
+                        <th key={c}>
+                          <Parts parts={cell} />
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {block.rows.map((row, r) => (
+                      <tr key={r}>
+                        {row.map((cell, c) => (
+                          <td key={c}>
+                            <Parts parts={cell} />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             );
           case "list": {
             const items = block.items.map((item, n) => (

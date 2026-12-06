@@ -57,7 +57,9 @@ The product owner drafts the plan in one read-only session and answers with
 one JSON object, which `plan` checks and gives ids (`F-001`, `F-001-A1`). A
 plan that cannot be checked is refused with the reason and the old plan
 stays. Asking for changes makes a new version, which has to be approved
-again.
+again. Ids last across versions: a feature keeps its id (the product owner
+names it, or its name is unchanged), an example keeps its id while its
+words are the same, and a number that was given out is never used again.
 
 The customer approves three parts. With all three approved the engine
 writes the records into the folder `product` of the workspace, commits only

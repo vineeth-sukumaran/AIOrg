@@ -149,6 +149,8 @@ export interface Feature {
   name: string;
   description: string;
   examples: Example[];
+  /** The highest example number this feature ever gave out. */
+  last_example_number: number;
 }
 
 /** Features built at the same time. Stages follow each other in order. */
@@ -195,6 +197,8 @@ export interface Plan {
   drafted_at: number;
   drafted_by: string;
   saved: Saved | null;
+  /** The highest feature number any version of the plan gave out. */
+  last_feature_number: number;
 }
 
 /** Something that happened in the organisation. */

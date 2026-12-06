@@ -41,7 +41,8 @@ import { join } from "node:path";
 
 const port = process.env.AIORG_CDP_PORT ?? "9333";
 const out = process.env.AIORG_E2E_OUT ?? ".";
-const steps = JSON.parse(readFileSync(process.argv[2], "utf8"));
+// Windows PowerShell likes to start a text file with a byte-order mark.
+const steps = JSON.parse(readFileSync(process.argv[2], "utf8").replace(/^\uFEFF/, ""));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function connect() {

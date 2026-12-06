@@ -102,4 +102,33 @@ describe("parseMarkdown", () => {
     expect(parseMarkdown("")).toEqual([]);
     expect(parseMarkdown("```\nnever closed")).toEqual([{ kind: "code", text: "never closed" }]);
   });
+
+  it("reads a table, with code that holds a bar", () => {
+    const blocks = parseMarkdown(
+      [
+        "These examples show it:",
+        "| Command | Expected result |",
+        "|---|:--|",
+        '| `py todo.py add "Buy milk"` | Prints **Added 1**. |',
+        "| `a | b` | one cell short",
+        "",
+        "After the table.",
+      ].join("\n"),
+    );
+    expect(blocks.map((b) => b.kind)).toEqual(["paragraph", "table", "paragraph"]);
+    const table = blocks[1];
+    if (table.kind !== "table") throw new Error("not a table");
+    expect(table.head).toEqual([[text("Command")], [text("Expected result")]]);
+    expect(table.rows[0]).toEqual([
+      [{ kind: "code", text: 'py todo.py add "Buy milk"' }],
+      [text("Prints "), { kind: "bold", parts: [text("Added 1")] }, text(".")],
+    ]);
+    expect(table.rows[1]).toEqual([[{ kind: "code", text: "a | b" }], [text("one cell short")]]);
+  });
+
+  it("does not take a line with a bar for a table", () => {
+    expect(parseMarkdown("Use a | b here\nand --- there").map((b) => b.kind)).toEqual([
+      "paragraph",
+    ]);
+  });
 });

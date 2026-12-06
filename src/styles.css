@@ -928,6 +928,29 @@ fieldset.plain > legend {
   padding: 0;
 }
 
+/* A table in an answer scrolls sideways by itself when it is too wide. */
+.answer-table {
+  overflow-x: auto;
+}
+
+.answer table {
+  border-collapse: collapse;
+  overflow-wrap: normal;
+}
+
+.answer th,
+.answer td {
+  text-align: left;
+  vertical-align: top;
+  padding: 6px var(--s3) 6px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.answer th {
+  font-weight: 600;
+  border-bottom-color: var(--line);
+}
+
 .turn .used {
   font-size: 13px;
   color: var(--ink-soft);

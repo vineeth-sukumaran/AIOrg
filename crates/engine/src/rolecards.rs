@@ -66,6 +66,7 @@ const PLAN_REQUEST: &str = r#"Write the plan for this product. Answer with one J
   },
   "features": [
     {
+      "id": "the feature's id in the plan as it stands; leave this out for a new feature",
       "name": "what the customer will experience, in their words",
       "description": "one or two sentences",
       "stage": 1,
@@ -82,6 +83,7 @@ How to fill it in:
 - "stage" is the order to build in, starting at 1. Give two features the same stage only if they can be built at the same time.
 - Under "industry", name a standard or regulation only if you are sure it exists and applies. These are a proposal the customer will confirm, so say in "why" what you are unsure of. If nothing special applies, use "General software" and leave the lists empty.
 - Do not invent requirements, and do not guess answers to open questions.
+- When there is a plan as it stands, change only what the customer asks for. Keep the "id" of every feature you keep, also when you rename it, and copy the examples you keep word for word.
 "#;
 
 #[cfg(test)]

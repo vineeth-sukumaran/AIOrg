@@ -572,7 +572,7 @@ impl Engine {
             Some(model) => format!("{}, {model}", tool.name()),
             None => tool.name().to_string(),
         };
-        let plan = Plan::from_answer(&result.text, version, &drafted_by)?;
+        let plan = Plan::from_answer(&result.text, version, &drafted_by, current.as_ref())?;
 
         let _guard = self.lock();
         if let Some(changes) = changes {

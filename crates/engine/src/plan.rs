@@ -5,8 +5,13 @@
 //! The product owner writes the plan as JSON. The engine checks it, gives
 //! every feature and example an id that later work links back to, and
 //! records the customer's three approvals.
+//!
+//! Ids last. A feature keeps its id from one version of the plan to the
+//! next, also when it is renamed; an example keeps its id as long as its
+//! words stay the same; and an id that has been given out is never given
+//! to anything else.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +35,10 @@ pub struct Feature {
     pub name: String,
     pub description: String,
     pub examples: Vec<Example>,
+    /// The highest example number this feature ever gave out, so that the
+    /// number of a dropped example is not used again.
+    #[serde(default)]
+    pub last_example_number: u32,
 }
 
 /// Features built at the same time. Stages follow each other in order.
@@ -108,6 +117,10 @@ pub struct Plan {
     /// The tool and model that wrote this draft.
     pub drafted_by: String,
     pub saved: Option<Saved>,
+    /// The highest feature number any version of this plan gave out, so
+    /// that the number of a dropped feature is not used again.
+    #[serde(default)]
+    pub last_feature_number: u32,
 }
 
 /// The plan as the product owner writes it, before the engine has checked
@@ -125,11 +138,38 @@ struct Written {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct WrittenFeature {
+    /// The feature's id in the plan before this one, when it was there.
+    id: Option<String>,
     name: String,
     description: String,
     /// Features with the same stage number are built at the same time.
     stage: Option<u32>,
-    examples: Vec<String>,
+    examples: Vec<WrittenExample>,
+}
+
+/// An example as plain words, or copied from the plan before with its id.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum WrittenExample {
+    Words(String),
+    Copied {
+        #[serde(default)]
+        text: String,
+    },
+}
+
+impl WrittenExample {
+    fn words(self) -> String {
+        match self {
+            WrittenExample::Words(text) | WrittenExample::Copied { text } => text,
+        }
+    }
+}
+
+/// The number at the end of an id: 12 for `F-012`, 3 for `F-012-A3`.
+fn number_of(id: &str) -> u32 {
+    let digits = id.len() - id.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    id[id.len() - digits..].parse().unwrap_or(0)
 }
 
 /// Picks the JSON object out of an answer that may wrap it in a code
@@ -149,8 +189,14 @@ fn clean(lines: Vec<String>) -> Vec<String> {
 }
 
 impl Plan {
-    /// Reads the product owner's answer into a checked plan.
-    pub fn from_answer(answer: &str, version: u32, drafted_by: &str) -> Result<Plan> {
+    /// Reads the product owner's answer into a checked plan. `previous` is
+    /// the plan this one replaces, whose ids carry over.
+    pub fn from_answer(
+        answer: &str,
+        version: u32,
+        drafted_by: &str,
+        previous: Option<&Plan>,
+    ) -> Result<Plan> {
         let unreadable = |why: String| {
             EngineError::Rule(format!(
                 "the product owner's plan could not be read: {why}. Draft it again."
@@ -159,22 +205,64 @@ impl Plan {
         let json = json_in(answer).ok_or_else(|| unreadable("it holds no plan".into()))?;
         let written: Written = serde_json::from_str(json).map_err(|e| unreadable(e.to_string()))?;
 
-        let mut features = Vec::new();
+        let before: &[Feature] = previous.map_or(&[], |p| &p.features);
+        let mut last_feature_number = previous.map_or(0, |p| {
+            let highest = p.features.iter().map(|f| number_of(&f.id)).max();
+            p.last_feature_number.max(highest.unwrap_or(0))
+        });
+
+        let mut features: Vec<Feature> = Vec::new();
+        let mut taken: HashSet<String> = HashSet::new();
         let mut stage_of: Vec<(u32, String)> = Vec::new();
         for (index, f) in written.features.into_iter().enumerate() {
             let name = f.name.trim().to_string();
             if name.is_empty() {
                 continue;
             }
-            let id = format!("F-{:03}", features.len() + 1);
-            let examples: Vec<Example> = clean(f.examples)
-                .into_iter()
-                .enumerate()
-                .map(|(n, text)| Example {
-                    id: format!("{id}-A{}", n + 1),
+            // The same feature as before: named by its id, or failing
+            // that by its unchanged name.
+            let named = f.id.as_deref().map(str::trim).unwrap_or_default();
+            let same = before
+                .iter()
+                .find(|old| old.id == named && !taken.contains(&old.id))
+                .or_else(|| {
+                    before.iter().find(|old| {
+                        old.name.eq_ignore_ascii_case(&name) && !taken.contains(&old.id)
+                    })
+                });
+            let id = match same {
+                Some(old) => old.id.clone(),
+                None => {
+                    last_feature_number += 1;
+                    format!("F-{last_feature_number:03}")
+                }
+            };
+            taken.insert(id.clone());
+
+            // An example keeps its id while its words stay the same.
+            let old_examples: &[Example] = same.map_or(&[], |old| &old.examples);
+            let mut last_example_number = same.map_or(0, |old| {
+                let highest = old.examples.iter().map(|e| number_of(&e.id)).max();
+                old.last_example_number.max(highest.unwrap_or(0))
+            });
+            let mut examples: Vec<Example> = Vec::new();
+            let words = clean(f.examples.into_iter().map(WrittenExample::words).collect());
+            for text in words {
+                let kept = old_examples
+                    .iter()
+                    .find(|old| old.text == text && examples.iter().all(|e| e.id != old.id));
+                let example_id = match kept {
+                    Some(old) => old.id.clone(),
+                    None => {
+                        last_example_number += 1;
+                        format!("{id}-A{last_example_number}")
+                    }
+                };
+                examples.push(Example {
+                    id: example_id,
                     text,
-                })
-                .collect();
+                });
+            }
             if examples.is_empty() {
                 return Err(unreadable(format!(
                     "the feature \"{name}\" has no acceptance example"
@@ -188,6 +276,7 @@ impl Plan {
                 name,
                 description: f.description.trim().to_string(),
                 examples,
+                last_example_number,
             });
         }
         if features.is_empty() {
@@ -223,6 +312,7 @@ impl Plan {
             drafted_at: ids::now(),
             drafted_by: drafted_by.to_string(),
             saved: None,
+            last_feature_number,
         })
     }
 
@@ -239,8 +329,6 @@ impl Plan {
         Part::ALL.iter().all(|p| self.approved.contains_key(p))
     }
 
-    /// The files that record this plan in the product's repository, as
-    /// paths below the repository's top folder and their text.
     /// The plan as it is written to the repository: without where it was
     /// saved, so saving again does not change the record.
     fn as_record(&self) -> Plan {
@@ -250,6 +338,8 @@ impl Plan {
         }
     }
 
+    /// The files that record this plan in the product's repository, as
+    /// paths below the repository's top folder and their text.
     pub fn files(&self, chat: &Chat, approved_by: &str) -> Vec<(String, String)> {
         let mut files = vec![
             // The records read the same, byte for byte, on every PC,
@@ -283,7 +373,7 @@ impl Plan {
 
     fn features_page(&self) -> String {
         let mut page = format!(
-            "# Features and acceptance examples\n\nPlan version {}. Every feature and example has an id. Later work links back to these ids.\n\n{}\n",
+            "# Features and acceptance examples\n\nPlan version {}. Every feature and example has an id that later work links back to. A feature keeps its id from one version of the plan to the next, an example keeps its id as long as its words stay the same, and no id is ever given to anything else.\n\n{}\n",
             self.version, self.summary
         );
         for f in &self.features {
@@ -453,7 +543,7 @@ mod tests {
 "#;
 
     fn plan() -> Plan {
-        Plan::from_answer(ANSWER, 1, "Codex, example").unwrap()
+        Plan::from_answer(ANSWER, 1, "Codex, example", None).unwrap()
     }
 
     #[test]
@@ -483,7 +573,7 @@ mod tests {
     fn without_stages_features_follow_each_other() {
         let answer =
             r#"{"features":[{"name":"A","examples":["a"]},{"name":"B","examples":["b"]}]}"#;
-        let p = Plan::from_answer(answer, 1, "x").unwrap();
+        let p = Plan::from_answer(answer, 1, "x", None).unwrap();
         assert_eq!(p.rollout.len(), 2);
         assert_eq!(
             p.industry.name, "General software",
@@ -493,7 +583,11 @@ mod tests {
 
     #[test]
     fn a_plan_that_cannot_be_checked_is_refused_with_the_reason() {
-        let err = |answer: &str| Plan::from_answer(answer, 1, "x").unwrap_err().to_string();
+        let err = |answer: &str| {
+            Plan::from_answer(answer, 1, "x", None)
+                .unwrap_err()
+                .to_string()
+        };
         assert!(err("I could not write a plan.").contains("holds no plan"));
         assert!(err(r#"{"features":[]}"#).contains("lists no features"));
         assert!(
@@ -517,6 +611,84 @@ mod tests {
             first,
             "an approval keeps its first time"
         );
+    }
+
+    #[test]
+    fn ids_last_from_one_version_to_the_next() {
+        let first = Plan::from_answer(
+            r#"{"features": [
+                {"name": "Add a task", "examples": ["add saves it", "empty text is refused"]},
+                {"name": "List tasks", "examples": ["list shows it"]},
+                {"name": "Clear tasks", "examples": ["clear empties the list"]}
+            ]}"#,
+            1,
+            "x",
+            None,
+        )
+        .unwrap();
+        let ids = |p: &Plan| -> Vec<String> {
+            p.features
+                .iter()
+                .map(|f| {
+                    let examples: Vec<&str> = f.examples.iter().map(|e| e.id.as_str()).collect();
+                    format!("{} {}: {}", f.id, f.name, examples.join(" "))
+                })
+                .collect()
+        };
+        assert_eq!(
+            ids(&first),
+            [
+                "F-001 Add a task: F-001-A1 F-001-A2",
+                "F-002 List tasks: F-002-A1",
+                "F-003 Clear tasks: F-003-A1",
+            ]
+        );
+
+        // The redraft puts a new feature first, drops one, renames one by
+        // its id, keeps one by its name only, drops an example and rewords
+        // another. Examples copied with their id are read as well.
+        let second = Plan::from_answer(
+            r#"{"features": [
+                {"name": "Search tasks", "examples": ["search finds it"]},
+                {"id": "F-003", "name": "Purge tasks", "examples": [{"id": "F-003-A1", "text": "clear empties the list"}]},
+                {"name": "add a task", "examples": ["empty text is refused", "add saves it and prints its number"]}
+            ]}"#,
+            2,
+            "x",
+            Some(&first),
+        )
+        .unwrap();
+        assert_eq!(
+            ids(&second),
+            [
+                "F-004 Search tasks: F-004-A1",
+                "F-003 Purge tasks: F-003-A1",
+                "F-001 add a task: F-001-A2 F-001-A3",
+            ]
+        );
+
+        // What was dropped is not handed out again: not the feature F-002,
+        // and not the example F-001-A1.
+        let third = Plan::from_answer(
+            r#"{"features": [
+                {"id": "F-002", "name": "Sort tasks", "examples": ["sorted by date"]},
+                {"id": "F-001", "name": "Add a task", "examples": ["add saves it"]},
+                {"id": "F-001", "name": "Add twice", "examples": ["a second one"]}
+            ]}"#,
+            3,
+            "x",
+            Some(&second),
+        )
+        .unwrap();
+        assert_eq!(
+            ids(&third),
+            [
+                "F-005 Sort tasks: F-005-A1",
+                "F-001 Add a task: F-001-A4",
+                "F-006 Add twice: F-006-A1",
+            ]
+        );
+        assert_eq!(third.last_feature_number, 6);
     }
 
     #[test]

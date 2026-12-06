@@ -237,18 +237,21 @@ function samplePlan(version: number, changes: string | null): Plan {
           { id: "F-001-A1", text: "todo add \"buy milk\" answers Added 1: buy milk" },
           { id: "F-001-A2", text: "todo add with no text answers that a text is needed" },
         ],
+        last_example_number: 2,
       },
       {
         id: "F-002",
         name: "List tasks",
         description: "Show the open tasks, oldest first.",
         examples: [{ id: "F-002-A1", text: "After the add above, todo list shows 1 buy milk" }],
+        last_example_number: 1,
       },
       {
         id: "F-003",
         name: "Mark a task done",
         description: "A done task leaves the list.",
         examples: [{ id: "F-003-A1", text: "todo done 1, then todo list shows no tasks" }],
+        last_example_number: 1,
       },
     ],
     rollout: [{ features: ["F-001", "F-002"] }, { features: ["F-003"] }],
@@ -258,6 +261,7 @@ function samplePlan(version: number, changes: string | null): Plan {
     drafted_at: now(),
     drafted_by: "sample data",
     saved: null,
+    last_feature_number: 3,
   };
 }
 

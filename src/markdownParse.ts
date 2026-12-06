@@ -1,6 +1,6 @@
 // Reads the Markdown that AI models write in their answers into a small
 // tree the window can draw. Only what answers commonly use is understood:
-// headings, lists, code, bold and italic. Everything else stays as text,
+// headings, lists, tables, code, bold and italic. Everything else stays as text,
 // and no HTML in an answer is ever treated as HTML.
 
 export type Inline =
@@ -16,6 +16,7 @@ export type Block =
   | { kind: "heading"; parts: Inline[] }
   | { kind: "paragraph"; lines: Inline[][] }
   | { kind: "list"; ordered: boolean; items: Item[] }
+  | { kind: "table"; head: Inline[][]; rows: Inline[][][] }
   | { kind: "code"; text: string };
 
 /** Splits one line into text, `code`, **bold** and *italic*. */
@@ -76,7 +77,47 @@ const BULLET = /^\s{0,3}[-*+]\s+(.*)$/;
 const NUMBERED = /^\s{0,3}(\d{1,9})[.)]\s+(.*)$/;
 const FENCE = /^\s{0,3}(```|~~~)/;
 
-/** Splits an answer into headings, paragraphs, lists and code blocks. */
+/** The line under a table's heading row: `|---|:--:|`. */
+const TABLE_RULE = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
+
+/** Splits a table row into its cells. A `|` inside `code` or after a
+ *  backslash belongs to the cell. */
+function cells(line: string): string[] {
+  const row = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  const found: string[] = [];
+  let cell = "";
+  let inCode = false;
+  for (let i = 0; i < row.length; i += 1) {
+    const c = row[i];
+    if (c === "\\" && row[i + 1] === "|") {
+      cell += "|";
+      i += 1;
+    } else if (c === "`") {
+      inCode = !inCode;
+      cell += c;
+    } else if (c === "|" && !inCode) {
+      found.push(cell.trim());
+      cell = "";
+    } else {
+      cell += c;
+    }
+  }
+  found.push(cell.trim());
+  return found;
+}
+
+/** True where a table starts: a row with a `|`, then the rule under it. */
+function tableStarts(lines: string[], i: number): boolean {
+  return (
+    lines[i].includes("|") &&
+    i + 1 < lines.length &&
+    lines[i + 1].includes("-") &&
+    lines[i + 1].includes("|") &&
+    TABLE_RULE.test(lines[i + 1])
+  );
+}
+
+/** Splits an answer into headings, paragraphs, lists, tables and code blocks. */
 export function parseMarkdown(source: string): Block[] {
   const blocks: Block[] = [];
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
@@ -106,6 +147,21 @@ export function parseMarkdown(source: string): Block[] {
     if (heading) {
       blocks.push({ kind: "heading", parts: parseInline(heading[1].replace(/\s+#+\s*$/, "")) });
       i += 1;
+      continue;
+    }
+
+    if (tableStarts(lines, i)) {
+      const head = cells(line).map(parseInline);
+      const rows: Inline[][][] = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+        const row = cells(lines[i]).map(parseInline);
+        // Every row has as many cells as the heading.
+        while (row.length < head.length) row.push([]);
+        rows.push(row.slice(0, head.length));
+        i += 1;
+      }
+      blocks.push({ kind: "table", head, rows });
       continue;
     }
 
@@ -139,7 +195,8 @@ export function parseMarkdown(source: string): Block[] {
       !FENCE.test(lines[i]) &&
       !HEADING.test(lines[i]) &&
       !BULLET.test(lines[i]) &&
-      !NUMBERED.test(lines[i])
+      !NUMBERED.test(lines[i]) &&
+      !tableStarts(lines, i)
     ) {
       paragraph.push(parseInline(lines[i].trim()));
       i += 1;
