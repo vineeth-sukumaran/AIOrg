@@ -35,14 +35,10 @@ struct AppInfo {
 }
 
 #[tauri::command]
-fn app_info(app: tauri::AppHandle) -> AppInfo {
+fn app_info(app: tauri::AppHandle, engine: State<'_, Shared>) -> AppInfo {
     AppInfo {
         version: app.package_info().version.to_string(),
-        data_dir: app
-            .path()
-            .app_data_dir()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default(),
+        data_dir: engine.data_dir().display().to_string(),
     }
 }
 
@@ -150,7 +146,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let data_dir = app.path().app_data_dir()?;
+            // AIORG_DATA_DIR names another data folder, so a test run or a
+            // second product does not touch the customer's own data.
+            let data_dir = match std::env::var_os("AIORG_DATA_DIR") {
+                Some(dir) if !dir.is_empty() => std::path::PathBuf::from(dir),
+                _ => app.path().app_data_dir()?,
+            };
             let engine = Engine::open(data_dir)?;
             app.manage::<Shared>(Arc::new(engine));
             Ok(())

@@ -142,6 +142,11 @@ impl Engine {
         })
     }
 
+    /// The folder this engine keeps its data in.
+    pub fn data_dir(&self) -> &std::path::Path {
+        self.store.dir()
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, ()> {
         // A panic while holding the lock leaves the files intact, because
         // every save is a whole-file replace.
