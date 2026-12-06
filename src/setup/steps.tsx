@@ -5,6 +5,7 @@ import type { Discovery, ToolId, ToolInfo } from "../api";
 import { count, limitText, plural, usageText } from "../format";
 import { RepositoryGuide } from "./RepositoryGuide";
 import { SignInGuide } from "./SignInGuide";
+import { EntranceTest } from "./EntranceTest";
 import type { Found, StepProps } from "./SetupFlow";
 
 /** Step 1: subscriptions, repository and workspace folder. */
@@ -435,10 +436,9 @@ export function OwnerStep({ state, found, change }: StepProps) {
         </div>
       )}
 
-      <p className="later">
-        AIOrg does not yet compare your subscriptions to recommend the
-        strongest model. For now the choice is yours.
-      </p>
+      {owner && (
+        <EntranceTest key={`${owner.tool}/${owner.model ?? ""}`} tool={owner.tool} model={owner.model} />
+      )}
     </>
   );
 }

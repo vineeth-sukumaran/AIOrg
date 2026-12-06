@@ -1043,6 +1043,21 @@ fieldset.plain > legend {
 
 /* ---- narrow windows ---------------------------------------------------- */
 
+.checks {
+  list-style: none;
+  margin: var(--s1) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.checks li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+}
+
 /* ---- plan -------------------------------------------------------------- */
 
 /* One part of the plan the customer approves: a ruled heading with the

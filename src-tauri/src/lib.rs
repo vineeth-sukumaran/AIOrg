@@ -92,6 +92,24 @@ async fn check_repository(
 }
 
 #[tauri::command]
+async fn entrance_test(
+    engine: State<'_, Shared>,
+    tool: ToolId,
+    model: Option<String>,
+) -> CommandResult<aiorg_engine::interview::TestResult> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.entrance_test(tool, model)).await
+}
+
+#[tauri::command]
+async fn entrance_results(
+    engine: State<'_, Shared>,
+) -> CommandResult<Vec<aiorg_engine::interview::TestResult>> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.entrance_results()).await
+}
+
+#[tauri::command]
 async fn probe_tool(
     engine: State<'_, Shared>,
     tool: ToolId,
@@ -197,6 +215,8 @@ pub fn run() {
             new_repository_link,
             check_repository,
             probe_tool,
+            entrance_test,
+            entrance_results,
             open_sign_in,
             discover_tool,
             discoveries,

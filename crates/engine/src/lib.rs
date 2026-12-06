@@ -14,6 +14,7 @@ pub mod engine;
 pub mod error;
 pub mod github;
 pub mod ids;
+pub mod interview;
 pub mod knowledge;
 pub mod lifecycle;
 pub mod plan;

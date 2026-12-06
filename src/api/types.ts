@@ -116,6 +116,28 @@ export interface Discovery {
   problem: string | null;
 }
 
+/** One thing the entrance test looked at. */
+export interface Check {
+  name: string;
+  passed: boolean;
+}
+
+/** How a model did in the entrance test for the product owner seat. */
+export interface TestResult {
+  tool: ToolId;
+  /** The model asked for; null means the tool's own choice. */
+  model: string | null;
+  /** The model the tool says it used, when it says. */
+  answered_by: string | null;
+  at: number;
+  passed: boolean;
+  checks: Check[];
+  seconds: number;
+  usage: Usage;
+  /** Why there is no answer to score, when the tool gave none. */
+  problem: string | null;
+}
+
 export interface ProbeResult {
   tool: ToolId;
   answered: boolean;
@@ -304,6 +326,9 @@ export interface Api {
   newRepositoryLink(product: string): Promise<NewRepositoryLink>;
   checkRepository(address: string): Promise<RepositoryCheck>;
   probeTool(tool: ToolId, model: string | null): Promise<ProbeResult>;
+  /** Gives a model the entrance test. This runs one session of the tool. */
+  entranceTest(tool: ToolId, model: string | null): Promise<TestResult>;
+  entranceResults(): Promise<TestResult[]>;
   /** Opens a window that runs the tool's own sign-in. */
   openSignIn(tool: ToolId): Promise<SignIn>;
   /** Asks a tool about itself. Uses none of the customer's plan. */

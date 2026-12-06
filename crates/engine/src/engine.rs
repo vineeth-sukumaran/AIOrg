@@ -11,6 +11,7 @@ use crate::budget::UsageLedger;
 use crate::chat::{Chat, ChatTurn};
 use crate::error::{EngineError, Result};
 use crate::github::{self, GitInfo, NewRepositoryLink, RepositoryCheck};
+use crate::interview::{self, TestResult};
 use crate::lifecycle::{Process, Scope, Side};
 use crate::plan::{Part, Plan, Saved};
 use crate::repo;
@@ -35,6 +36,8 @@ const ACTIVITY_KEPT: usize = 200;
 /// How many earlier turns travel with each product owner session.
 const CHAT_CONTEXT_TURNS: usize = 30;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(180);
+const INTERVIEWS: &str = "interviews";
+const TEST_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const CHAT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const PLAN_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 const PROBE_PROMPT: &str = "Reply with the single word READY and nothing else.";
@@ -241,7 +244,87 @@ impl Engine {
                 ));
             }
         }
+        // The product owner plans and recruits everything else, so its
+        // model has to have passed the entrance test.
+        if let Some(choice) = &state.product_owner
+            && !self.passed_entrance_test(choice.tool, choice.model.as_deref())?
+        {
+            problems.push(
+                "The product owner's model has not passed the entrance test. Run the test on the product owner step."
+                    .to_string(),
+            );
+        }
         Ok(SetupView { state, problems })
+    }
+
+    fn passed_entrance_test(&self, tool: ToolId, model: Option<&str>) -> Result<bool> {
+        let results: Vec<TestResult> = self.store.load(INTERVIEWS)?;
+        Ok(results
+            .iter()
+            .any(|r| r.tool == tool && r.model.as_deref() == model && r.passed))
+    }
+
+    /// Every entrance test result so far, the latest for each model.
+    pub fn entrance_results(&self) -> Result<Vec<TestResult>> {
+        self.store.load(INTERVIEWS)
+    }
+
+    /// Gives a model the entrance test and scores its answer. A tool that
+    /// gives no answer is a failed test the customer should see, not a
+    /// failure of the app.
+    pub fn entrance_test(&self, tool: ToolId, model: Option<String>) -> Result<TestResult> {
+        let model = model
+            .map(|m| m.trim().to_string())
+            .filter(|m| !m.is_empty());
+        let workdir = self.store.dir().join("probe");
+        std::fs::create_dir_all(&workdir)?;
+        let request = SessionRequest {
+            prompt: interview::ENTRANCE_TEST.to_string(),
+            role_card: None,
+            workdir,
+            model: model.clone(),
+            write_access: false,
+            timeout: TEST_TIMEOUT,
+        };
+
+        let started = std::time::Instant::now();
+        let outcome = (self.connectors)(tool).and_then(|c| c.run(&request));
+        let seconds = started.elapsed().as_secs_f64();
+        let mut result = TestResult {
+            tool,
+            model,
+            answered_by: None,
+            at: crate::ids::now(),
+            passed: false,
+            checks: Vec::new(),
+            seconds,
+            usage: Usage::default(),
+            problem: None,
+        };
+        match outcome {
+            Ok(session) => {
+                self.record_usage(tool, None, session.usage, session.cost_usd)?;
+                let (checks, passed) = interview::score(&session.text);
+                result.checks = checks;
+                result.passed = passed;
+                result.answered_by = session.model;
+                result.usage = session.usage;
+            }
+            Err(
+                e @ (EngineError::ToolMissing { .. }
+                | EngineError::Timeout { .. }
+                | EngineError::ToolFailed { .. }
+                | EngineError::BadOutput { .. }),
+            ) => result.problem = Some(e.to_string()),
+            Err(e) => return Err(e),
+        }
+
+        let _guard = self.lock();
+        let mut results: Vec<TestResult> = self.store.load(INTERVIEWS)?;
+        results.retain(|r| !(r.tool == result.tool && r.model == result.model));
+        results.push(result.clone());
+        self.store.save(INTERVIEWS, &results)?;
+        Ok(result)
     }
 
     /// Opens a window that runs a tool's own sign-in. The customer signs
@@ -933,7 +1016,9 @@ mod tests {
                 });
             }
             Ok(SessionResult {
-                text: if request.prompt.contains("Write the plan for this product") {
+                text: if request.prompt.contains("This is a short test") {
+                    interview::GOOD_ANSWER.to_string()
+                } else if request.prompt.contains("Write the plan for this product") {
                     PLAN_ANSWER.to_string()
                 } else {
                     format!("answer {}", self.seen.lock().unwrap().len())
@@ -1057,7 +1142,70 @@ mod tests {
             model: Some("frontier".into()),
         });
         f.engine.save_setup(state).unwrap();
+        // The product owner's model passed the entrance test earlier.
+        let passed = TestResult {
+            tool: ToolId::ClaudeCode,
+            model: Some("frontier".into()),
+            answered_by: None,
+            at: 1,
+            passed: true,
+            checks: Vec::new(),
+            seconds: 1.0,
+            usage: Usage::default(),
+            problem: None,
+        };
+        f.engine.store.save(INTERVIEWS, &vec![passed]).unwrap();
         f.engine.finish_setup().unwrap();
+    }
+
+    #[test]
+    fn the_product_owners_model_must_pass_the_entrance_test() {
+        let f = fixture(None);
+        let mut state = f.engine.setup().unwrap().state;
+        for plan in &mut state.plans {
+            plan.enabled = plan.tool == ToolId::ClaudeCode;
+        }
+        state.repository = Some("https://github.com/owner/product".into());
+        state.workspace = Some(f.workspace.path().display().to_string());
+        state.product_owner = Some(ProductOwnerChoice {
+            tool: ToolId::ClaudeCode,
+            model: Some("frontier".into()),
+        });
+        let view = f.engine.save_setup(state.clone()).unwrap();
+        assert_eq!(view.problems.len(), 1);
+        assert!(view.problems[0].contains("has not passed the entrance test"));
+        assert!(f.engine.finish_setup().is_err());
+
+        // A pass for another model does not count.
+        assert!(
+            f.engine
+                .entrance_test(ToolId::ClaudeCode, None)
+                .unwrap()
+                .passed
+        );
+        assert!(f.engine.finish_setup().is_err());
+
+        let result = f
+            .engine
+            .entrance_test(ToolId::ClaudeCode, Some(" frontier ".into()))
+            .unwrap();
+        assert!(result.passed);
+        assert_eq!(result.checks.len(), 8);
+        assert_eq!(result.answered_by.as_deref(), Some("fake-model"));
+        assert!(!f.seen.lock().unwrap()[1].write_access);
+        f.engine.finish_setup().unwrap();
+        assert_eq!(f.engine.entrance_results().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_tool_that_gives_no_answer_fails_the_entrance_test() {
+        let f = fixture(Some("limit reached"));
+        let result = f.engine.entrance_test(ToolId::ClaudeCode, None).unwrap();
+        assert!(!result.passed);
+        assert!(result.checks.is_empty());
+        assert!(result.problem.unwrap().contains("limit reached"));
+        // A later pass replaces it.
+        assert_eq!(f.engine.entrance_results().unwrap().len(), 1);
     }
 
     #[test]
@@ -1203,8 +1351,9 @@ mod tests {
         f.engine.discover(ToolId::ClaudeCode).unwrap();
 
         let view = f.engine.setup().unwrap();
-        assert_eq!(view.problems.len(), 1);
+        assert_eq!(view.problems.len(), 2);
         assert!(view.problems[0].contains("Claude Code is not signed in"));
+        assert!(view.problems[1].contains("has not passed the entrance test"));
         assert!(f.engine.finish_setup().is_err());
     }
 

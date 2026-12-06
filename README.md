@@ -9,7 +9,7 @@ industry's standard.
 
 Private and proprietary. See `LICENSE`.
 
-## What version 0.3 does
+## What version 0.4 does
 
 - Installs as a normal desktop app on Windows and Linux.
 - Setup in four steps:
@@ -26,6 +26,10 @@ Private and proprietary. See `LICENSE`.
      the plan is left and any prepaid credits. Nothing is typed in, and
      asking uses none of your plan. A test message is optional.
   3. **Product owner.** You choose the tool and model for the product owner.
+     The model then takes a short entrance test that the app sets and
+     scores itself; setup cannot finish without a pass. The test turns away
+     models that cannot follow a strict form or keep to what was asked. It
+     does not yet rank strong models against each other.
   4. **Reserve.** You set how much of each subscription AIOrg may use.
 - A conversation with the product owner, run through Claude Code, Codex or
   Antigravity with your own sign-in.

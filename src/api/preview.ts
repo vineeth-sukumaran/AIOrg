@@ -12,6 +12,7 @@ import type {
   Event,
   Plan,
   ProcessView,
+  TestResult,
   SeatView,
   SetupState,
   SetupView,
@@ -205,6 +206,9 @@ const V: Array<[string, string, ProcessView["side"], ProcessView["scope"], strin
   ["system-test", "System test", "Right", "Feature", "Feature tester", null],
 ];
 
+/** Entrance tests taken in this preview. */
+let tested: TestResult[] = [];
+
 /** The sample plan, once drafted. */
 let plan: Plan | null = null;
 /** What the sample product owner is doing right now. */
@@ -373,6 +377,34 @@ export const preview: Api = {
       problem: null,
     };
   },
+  entranceTest: async (tool, model) => {
+    await wait(1800);
+    const names = [
+      "Answers in the form asked for",
+      "Puts tasks that depend on each other in order",
+      "Tells examples that can be checked from vague ones",
+      "Reads a small program correctly",
+      "Works out a schedule",
+      "Keeps to a word limit",
+      "Plans only what was asked for",
+      "Gives examples with real values",
+    ];
+    const result: TestResult = {
+      tool,
+      model,
+      answered_by: model ?? "sample-default",
+      at: now(),
+      passed: true,
+      checks: names.map((name, i) => ({ name, passed: i !== 4 })),
+      seconds: 1.8,
+      usage: { input_tokens: 5600, output_tokens: 310, cached_input_tokens: 4100 },
+      problem: null,
+    };
+    tested = tested.filter((r) => !(r.tool === tool && r.model === model));
+    tested.push(result);
+    return structuredClone(result);
+  },
+  entranceResults: async () => structuredClone(tested),
   probeTool: async (tool) => {
     await wait(900);
     const info = tools.find((t) => t.id === tool);

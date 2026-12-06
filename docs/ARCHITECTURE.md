@@ -42,6 +42,7 @@ nothing in this repository depends on it.
 | `repo` | Keeps records in the product's repository: makes the workspace a copy of it, commits exactly the record files with the customer's Git identity, and sends them with the customer's Git sign-in. |
 | `time` | Writes times for records. |
 | `rolecards` | The minimal starter role card. The real ones are not in this repository. |
+| `interview` | The starter entrance test for the product owner's model: fixed tasks with known answers, scored by code. The real interview bank is not in this repository. |
 | `tools` | Finding vendor tools, and one connector per tool that runs sessions and asks the tool about its plan, models and limits. |
 | `github` | Guides the customer to the product's repository: builds the link to GitHub's own "new repository" page, reads the address they paste, and checks that Git can reach it. Creates nothing and handles no login. |
 | `store` | Saves each kind of data as one JSON file, replaced whole on every save. |
@@ -145,6 +146,29 @@ What a tool does not report is listed as not reported, never guessed. The
 answers of `codex app-server` and `claude auth status` include the account's
 e-mail address; the app does not read it.
 
+## What the tools allow when they may write
+
+Checked by hand on Windows on 6 December 2026, in throwaway folders. The
+seats that write code are not built yet; this is what they have to be built
+on. Check again before relying on it: these tools change often.
+
+- **Codex 0.167, `--sandbox workspace-write`.** Wrote files and ran
+  commands inside the working folder without asking. A write to the parent
+  folder and one to the home folder were refused ("access denied"). The
+  network was not reachable. The Temp folder counts as writable. In a
+  working folder under `AppData\Local` no command could start at all
+  (Windows error 267).
+- **Antigravity 1.5.25.** `--mode auto` is "not available for this account"
+  and the tool carries on in its default mode. There it wrote inside the
+  working folder and ran a command without asking. A write outside was
+  refused because the unattended mode cannot ask; the run then ended with
+  no result and exit code 0. The message names the permission that was
+  needed and points to `permissions.allow` in its settings file.
+- **Claude Code.** Not checked: it was signed out on that PC.
+
+So a refusal looks different in every tool, and one of them ends the whole
+run on it. A connector has to report what was refused in one common form.
+
 ## Data on the PC
 
 The engine keeps its data in the app's data folder (shown under Settings):
@@ -157,6 +181,7 @@ The engine keeps its data in the app's data folder (shown under Settings):
 | `chat.json` | The product owner conversation. |
 | `usage.json` | What each session used. |
 | `discovery.json` | What each tool last reported about itself. |
+| `interviews.json` | The latest entrance test result for each model. |
 | `plan.json` | The plan as it stands, with the approvals and where it was saved. |
 | `activity.json` | The latest events in the organisation. |
 
