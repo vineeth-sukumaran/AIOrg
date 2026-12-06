@@ -1,4 +1,4 @@
-/** The AIOrg mark: a V with its first level drawn across it. */
+/** The OmniForge mark: a V with its first level drawn across it. */
 export function Mark() {
   return (
     <svg viewBox="0 0 32 32" aria-hidden="true">

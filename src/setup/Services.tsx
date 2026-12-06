@@ -83,9 +83,9 @@ export function Services(props: {
         <h2>Other AI services</h2>
         <p className="soft">
           A service with no tool of its own can be added here: one billed for
-          what is used, a gateway, or a model server on this PC. AIOrg reaches
+          what is used, a gateway, or a model server on this PC. OmniForge reaches
           it through Codex or OpenCode, whichever you chose above. The key
-          stays in a variable on your PC that the tool reads. AIOrg keeps the
+          stays in a variable on your PC that the tool reads. OmniForge keeps the
           variable's name and never the key.
         </p>
       </div>
@@ -272,7 +272,7 @@ function ServiceRow({
           {!keySteps && (
             <span className="soft small">
               A window opens where you paste the key. It is saved to your
-              account on this PC and does not pass through AIOrg.
+              account on this PC and does not pass through OmniForge.
             </span>
           )}
         </div>
@@ -281,7 +281,7 @@ function ServiceRow({
         <span className="status">
           <span className="dot busy" />
           <span>
-            The key is saved. Close AIOrg and open it again so it can be used.
+            The key is saved. Close OmniForge and open it again so it can be used.
           </span>
         </span>
       )}

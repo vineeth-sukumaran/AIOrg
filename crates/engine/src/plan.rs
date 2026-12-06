@@ -455,7 +455,7 @@ impl Plan {
 
     fn approvals_page(&self, approved_by: &str) -> String {
         let mut page = format!(
-            "# Approvals\n\nThe customer approved these parts of plan version {} in AIOrg. The commit that adds this page is made with the customer's own Git identity.\n\n| Approved | By | When (UTC) |\n| --- | --- | --- |\n",
+            "# Approvals\n\nThe customer approved these parts of plan version {} in OmniForge. The commit that adds this page is made with the customer's own Git identity.\n\n| Approved | By | When (UTC) |\n| --- | --- | --- |\n",
             self.version
         );
         for part in Part::ALL {
@@ -498,7 +498,7 @@ fn conversation_page(chat: &Chat) -> String {
 const README: &str = "\
 # Product records
 
-This folder is kept by AIOrg. It holds what was agreed and what was done for
+This folder is kept by OmniForge. It holds what was agreed and what was done for
 this product, so that the work can be followed and checked later.
 
 - `requirements/features.md`: the features and their acceptance examples, each with an id.
@@ -508,7 +508,7 @@ this product, so that the work can be followed and checked later.
 - `records/approvals.md`: what the customer approved, and when.
 - `records/conversation.md`: the conversation the plan came from.
 
-Change these through AIOrg, not by hand, so the records stay in step.
+Change these through OmniForge, not by hand, so the records stay in step.
 ";
 
 #[cfg(test)]

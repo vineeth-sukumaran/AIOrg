@@ -31,7 +31,7 @@ export function ConnectStep({
       <header className="stack tight">
         <h1>Connect your subscriptions and your product</h1>
         <p className="soft">
-          AIOrg runs the vendor tools that are installed and signed in on this
+          OmniForge runs the vendor tools that are installed and signed in on this
           PC. It never sees or stores your logins.
         </p>
       </header>
@@ -227,7 +227,7 @@ export function DiscoverStep({ state, probes, probe, found, discover }: StepProp
       <header className="stack tight">
         <h1>See what each subscription offers</h1>
         <p className="soft">
-          AIOrg asks each tool about your plan, its models and its limits.
+          OmniForge asks each tool about your plan, its models and its limits.
           Asking uses none of your plan.
         </p>
       </header>
@@ -633,7 +633,7 @@ export function ReserveStep({ state, found, changePlan }: StepProps) {
   return (
     <>
       <header className="stack tight">
-        <h1>Decide how much AIOrg may use</h1>
+        <h1>Decide how much OmniForge may use</h1>
         <p className="soft">
           The rest of each subscription stays free for your own work.
         </p>
@@ -664,7 +664,7 @@ export function ReserveStep({ state, found, changePlan }: StepProps) {
                   )}
                   <div className="field">
                     <label htmlFor={`share-${plan.tool}`}>
-                      AIOrg may use up to{" "}
+                      OmniForge may use up to{" "}
                       <span className="figure">{plan.share_percent}%</span>
                     </label>
                     <input

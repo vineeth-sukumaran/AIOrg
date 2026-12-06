@@ -30,7 +30,7 @@ impl Connector for Other {
         }
         if request.write_access {
             return Err(failed(
-                "it is known to AIOrg only through a profile, and such tools run read-only in this version".into(),
+                "it is known to OmniForge only through a profile, and such tools run read-only in this version".into(),
             ));
         }
         let program = which::which(&profile.command).map_err(|_| EngineError::ToolMissing {

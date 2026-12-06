@@ -28,7 +28,7 @@ export default function App() {
     body = (
       <div className="center">
         <div className="stack">
-          <h2>AIOrg could not read its saved data</h2>
+          <h2>OmniForge could not read its saved data</h2>
           <p>{error}</p>
           <div>
             <button className="btn primary" onClick={() => void load()}>

@@ -286,7 +286,7 @@ export function SetupFlow(props: {
         <div className="intro stack tight">
           <div className="wordmark" style={{ padding: 0 }}>
             <Mark />
-            AIOrg
+            OMNIFORGE
           </div>
           <p className="soft small">
             {editing

@@ -89,7 +89,7 @@ impl Connector for Codex {
 /// What is sent to `codex app-server` to ask about the account, its limits
 /// and its models. One JSON message per line.
 const DISCOVERY_REQUESTS: &str = concat!(
-    r#"{"method":"initialize","id":0,"params":{"clientInfo":{"name":"aiorg","title":"AIOrg","version":"0.1.0"}}}"#,
+    r#"{"method":"initialize","id":0,"params":{"clientInfo":{"name":"omniforge","title":"OmniForge","version":"0.1.0"}}}"#,
     "\n",
     r#"{"method":"initialized"}"#,
     "\n",
@@ -486,7 +486,7 @@ mod tests {
 
     // As `codex app-server` 0.167 answers, shortened. The e-mail address
     // and ids in the real answers are not read.
-    const APP_SERVER: &str = r#"{"id":0,"result":{"userAgent":"aiorg/0.167.0","platformOs":"windows"}}
+    const APP_SERVER: &str = r#"{"id":0,"result":{"userAgent":"omniforge/0.167.0","platformOs":"windows"}}
 {"method":"configWarning","params":{"summary":"ignored setting"}}
 {"id":3,"result":{"data":[{"id":"gpt-example-fast","displayName":"GPT Example Fast","description":"Fast, go-to model.","hidden":false,"isDefault":true},{"id":"gpt-example-deep","displayName":"GPT Example Deep","description":"Most capable.","hidden":false,"isDefault":false},{"id":"internal-review","displayName":"Internal","hidden":true,"isDefault":false}]}}
 {"id":1,"result":{"account":{"type":"chatgpt","email":"someone@example.com","planType":"prolite"},"requiresOpenaiAuth":true}}

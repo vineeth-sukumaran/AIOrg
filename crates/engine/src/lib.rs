@@ -1,4 +1,4 @@
-//! The AIOrg engine.
+//! The OmniForge engine.
 //!
 //! This crate holds everything that does not need a window: the V-shaped
 //! way of working, seats, work packages, knowledge claims, the setup state, the local

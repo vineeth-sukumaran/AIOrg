@@ -1,4 +1,6 @@
-# AIOrg
+# OmniForge
+
+*Anything imaginable. Everything buildable. The universal creation engine.*
 
 A desktop app for Windows and Linux that runs an organisation of AI agents on
 your own AI subscriptions. You talk to one agent, the product owner. It plans
@@ -9,7 +11,7 @@ industry's standard.
 
 Private and proprietary. See `LICENSE`.
 
-## What version 0.7 does
+## What version 0.8 does
 
 - Installs as a normal desktop app on Windows and Linux.
 - Setup in four steps:
@@ -47,7 +49,7 @@ Private and proprietary. See `LICENSE`.
      The same step connects a command-line tool the app does not know: the
      chosen model reads the tool's help text and proposes how to run it,
      and you test and accept it.
-  4. **Reserve.** You set how much of each subscription AIOrg may use.
+  4. **Reserve.** You set how much of each subscription OmniForge may use.
 - A conversation with the product owner, run through Claude Code, Codex or
   Antigravity with your own sign-in.
 - **The plan.** The product owner turns the conversation into features,
@@ -67,7 +69,7 @@ Private and proprietary. See `LICENSE`.
   whom, marks the seat that is working right now, and lists what happened.
 - Change requests are recorded as backlog or immediate.
 - A progress screen showing the V, the seats, what is left on each plan as
-  the tool reports it, and what AIOrg itself has used.
+  the tool reports it, and what OmniForge itself has used.
 
 ## What is not built yet
 
@@ -106,7 +108,7 @@ Download the installer for your system from the repository's Releases page.
 To reach services without a tool of their own, install Codex or OpenCode
 (`npm install -g opencode-ai`; it needs no account).
 
-AIOrg needs at least one of these installed and signed in on the PC:
+OmniForge needs at least one of these installed and signed in on the PC:
 Claude Code (`claude`), Codex (`codex`, or the Codex app or ChatGPT editor
 extension, which include it) or Antigravity (`agy`, which the Antigravity app
 installs).
@@ -130,7 +132,7 @@ of Windows 10 and 11).
 npm install          # once
 npm run tauri dev    # run the app with live reload
 npm run dev          # the window alone, in a browser, with sample data
-cargo test -p aiorg-engine
+cargo test -p omniforge-engine
 npm run tauri build  # build the installer for the system you are on
 ```
 

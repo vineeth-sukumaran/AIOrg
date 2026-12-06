@@ -1,15 +1,15 @@
-// Drives the real AIOrg window on Windows, for testing by hand or by an
+// Drives the real OmniForge window on Windows, for testing by hand or by an
 // agent. It talks to the app's own WebView2 through its debugging port, so
 // it needs nothing installed besides Node 22 or newer.
 //
 // 1. Start the app with a debugging port and its own data folders, so the
 //    customer's data is not touched (PowerShell):
 //
-//      $env:AIORG_DATA_DIR = "$env:TEMP\aiorg-e2e\data"
-//      $env:AIORG_TEST_REPOSITORY = "$env:TEMP\aiorg-e2e\remote.git"
-//      $env:WEBVIEW2_USER_DATA_FOLDER = "$env:TEMP\aiorg-e2e\webview"
+//      $env:OMNIFORGE_DATA_DIR = "$env:TEMP\omniforge-e2e\data"
+//      $env:OMNIFORGE_TEST_REPOSITORY = "$env:TEMP\omniforge-e2e\remote.git"
+//      $env:WEBVIEW2_USER_DATA_FOLDER = "$env:TEMP\omniforge-e2e\webview"
 //      $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9333 --remote-allow-origins=*"
-//      Start-Process .\target\release\aiorg.exe
+//      Start-Process .\target\release\omniforge.exe
 //
 // 2. Run steps against it. The steps are a JSON list in a file:
 //
@@ -28,19 +28,19 @@
 //      ["shot", "name"]                          save a picture of the window as name.png
 //      ["sleep", milliseconds]
 //
-// AIORG_TEST_REPOSITORY names a repository in a folder (make it with
+// OMNIFORGE_TEST_REPOSITORY names a repository in a folder (make it with
 // `git init --bare`). The approved plan's records go there and not to the
 // repository named in setup. Never approve a plan in a test without it.
 //
-// Pictures go to the folder in AIORG_E2E_OUT, or the current folder.
+// Pictures go to the folder in OMNIFORGE_E2E_OUT, or the current folder.
 // The app runs the customer's real tools, so tests that send messages use a
 // little of their plans.
 
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-const port = process.env.AIORG_CDP_PORT ?? "9333";
-const out = process.env.AIORG_E2E_OUT ?? ".";
+const port = process.env.OMNIFORGE_CDP_PORT ?? "9333";
+const out = process.env.OMNIFORGE_E2E_OUT ?? ".";
 // Windows PowerShell likes to start a text file with a byte-order mark.
 const steps = JSON.parse(readFileSync(process.argv[2], "utf8").replace(/^\uFEFF/, ""));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

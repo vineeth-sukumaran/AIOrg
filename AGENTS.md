@@ -1,10 +1,10 @@
-# Working on AIOrg
+# Working on OmniForge
 
 Rules for anyone, human or AI agent, who changes this repository.
 
 ## What this is
 
-AIOrg is a desktop app (Windows and Linux) that runs an organisation of AI
+OmniForge is a desktop app (Windows and Linux) that runs an organisation of AI
 agents on the customer's own AI accounts (subscriptions, prepaid credits,
 services billed per use, local models), working along a V-model.
 The product is closed source and will be sold. Read `README.md` for what is
@@ -82,9 +82,13 @@ built and `docs/ARCHITECTURE.md` for how it fits together.
   (`ToolId::CARRIERS`), so that no single maker's change cuts it off.
 - A test run never writes to a real repository. Approving a plan commits
   records and pushes them, so every run that does it sets
-  `AIORG_TEST_REPOSITORY` to a repository in a folder.
+  `OMNIFORGE_TEST_REPOSITORY` to a repository in a folder.
 - UI copy is plain and written for the customer: sentence case, no jargon,
   buttons say what they do.
+- The name is OmniForge in sentences and OMNIFORGE in the wordmark. The
+  brand lines ("Anything imaginable. Everything buildable." and "The
+  universal creation engine.") belong to marketing; the screens keep to
+  what this version does (rule 6).
 - Do not add `rust-version` to the Cargo manifests. With resolver 3 it makes
   Cargo pick older Tauri crates that no longer match the npm packages, and
   the build stops.
@@ -94,7 +98,7 @@ built and `docs/ARCHITECTURE.md` for how it fits together.
 ```sh
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test -p aiorg-engine
+cargo test -p omniforge-engine
 npm run build
 npm test
 ```

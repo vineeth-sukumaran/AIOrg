@@ -78,7 +78,7 @@ refuses another, and the snapshot marks the seat as working. That marker is
 kept in memory only. Events (drafted, approved, saved, recruited, failed)
 go to an activity list the Organisation screen shows.
 
-Test runs set `AIORG_TEST_REPOSITORY` to a repository in a folder, which
+Test runs set `OMNIFORGE_TEST_REPOSITORY` to a repository in a folder, which
 then stands in for the address from setup, so a test never writes to a real
 repository.
 

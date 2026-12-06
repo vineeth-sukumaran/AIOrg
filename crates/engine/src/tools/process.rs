@@ -278,9 +278,9 @@ mod tests {
     fn passes_stdin_and_environment() {
         let out = run(
             &sh(),
-            &args("cat; echo \"-$AIORG_TEST\""),
+            &args("cat; echo \"-$OMNIFORGE_TEST\""),
             None,
-            &[("AIORG_TEST", "yes")],
+            &[("OMNIFORGE_TEST", "yes")],
             Some("from stdin"),
             Duration::from_secs(5),
         )

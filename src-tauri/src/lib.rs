@@ -3,14 +3,14 @@
 
 use std::sync::Arc;
 
-use aiorg_engine::chat::{Chat, ChatTurn};
-use aiorg_engine::engine::{ProbeResult, SetupView, Snapshot};
-use aiorg_engine::github::{GitInfo, NewRepositoryLink, RepositoryCheck};
-use aiorg_engine::plan::{Part, Plan};
-use aiorg_engine::setup::SetupState;
-use aiorg_engine::tools::{Discovery, SignIn, ToolId, ToolInfo};
-use aiorg_engine::work::{ChangeRequest, Urgency};
-use aiorg_engine::{Engine, EngineError};
+use omniforge_engine::chat::{Chat, ChatTurn};
+use omniforge_engine::engine::{ProbeResult, SetupView, Snapshot};
+use omniforge_engine::github::{GitInfo, NewRepositoryLink, RepositoryCheck};
+use omniforge_engine::plan::{Part, Plan};
+use omniforge_engine::setup::SetupState;
+use omniforge_engine::tools::{Discovery, SignIn, ToolId, ToolInfo};
+use omniforge_engine::work::{ChangeRequest, Urgency};
+use omniforge_engine::{Engine, EngineError};
 use serde::Serialize;
 use tauri::{Manager, State};
 
@@ -96,7 +96,7 @@ async fn entrance_test(
     engine: State<'_, Shared>,
     tool: ToolId,
     model: Option<String>,
-) -> CommandResult<aiorg_engine::interview::TestResult> {
+) -> CommandResult<omniforge_engine::interview::TestResult> {
     let engine = engine.inner().clone();
     off_thread(move || engine.entrance_test(tool, model)).await
 }
@@ -107,7 +107,7 @@ async fn profile_propose(
     command: String,
     tool: ToolId,
     model: Option<String>,
-) -> CommandResult<aiorg_engine::profile::Profile> {
+) -> CommandResult<omniforge_engine::profile::Profile> {
     let engine = engine.inner().clone();
     off_thread(move || engine.profile_propose(&command, tool, model)).await
 }
@@ -115,7 +115,7 @@ async fn profile_propose(
 #[tauri::command]
 async fn profile_check(
     engine: State<'_, Shared>,
-    profile: aiorg_engine::profile::Profile,
+    profile: omniforge_engine::profile::Profile,
 ) -> CommandResult<ProbeResult> {
     let engine = engine.inner().clone();
     off_thread(move || engine.profile_check(profile)).await
@@ -126,7 +126,7 @@ async fn find_strongest(
     engine: State<'_, Shared>,
     tool: ToolId,
     model: Option<String>,
-) -> CommandResult<aiorg_engine::frontier::Comparison> {
+) -> CommandResult<omniforge_engine::frontier::Comparison> {
     let engine = engine.inner().clone();
     off_thread(move || engine.find_strongest(tool, model)).await
 }
@@ -134,7 +134,7 @@ async fn find_strongest(
 #[tauri::command]
 async fn strongest(
     engine: State<'_, Shared>,
-) -> CommandResult<Option<aiorg_engine::frontier::Comparison>> {
+) -> CommandResult<Option<omniforge_engine::frontier::Comparison>> {
     let engine = engine.inner().clone();
     off_thread(move || engine.strongest()).await
 }
@@ -142,7 +142,7 @@ async fn strongest(
 #[tauri::command]
 async fn entrance_results(
     engine: State<'_, Shared>,
-) -> CommandResult<Vec<aiorg_engine::interview::TestResult>> {
+) -> CommandResult<Vec<omniforge_engine::interview::TestResult>> {
     let engine = engine.inner().clone();
     off_thread(move || engine.entrance_results()).await
 }
@@ -151,7 +151,7 @@ async fn entrance_results(
 async fn key_state(
     engine: State<'_, Shared>,
     variable: String,
-) -> CommandResult<aiorg_engine::tools::KeyState> {
+) -> CommandResult<omniforge_engine::tools::KeyState> {
     let engine = engine.inner().clone();
     off_thread(move || Ok(engine.key_state(&variable))).await
 }
@@ -161,7 +161,7 @@ async fn open_key_entry(
     engine: State<'_, Shared>,
     variable: String,
     service: String,
-) -> CommandResult<aiorg_engine::tools::Opened> {
+) -> CommandResult<omniforge_engine::tools::Opened> {
     let engine = engine.inner().clone();
     off_thread(move || engine.open_key_entry(&variable, &service)).await
 }
@@ -170,7 +170,7 @@ async fn open_key_entry(
 async fn open_install(
     engine: State<'_, Shared>,
     tool: ToolId,
-) -> CommandResult<aiorg_engine::tools::Opened> {
+) -> CommandResult<omniforge_engine::tools::Opened> {
     let engine = engine.inner().clone();
     off_thread(move || engine.open_install(tool)).await
 }
@@ -261,9 +261,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            // AIORG_DATA_DIR names another data folder, so a test run or a
+            // OMNIFORGE_DATA_DIR names another data folder, so a test run or a
             // second product does not touch the customer's own data.
-            let data_dir = match std::env::var_os("AIORG_DATA_DIR") {
+            let data_dir = match std::env::var_os("OMNIFORGE_DATA_DIR") {
                 Some(dir) if !dir.is_empty() => std::path::PathBuf::from(dir),
                 _ => app.path().app_data_dir()?,
             };
@@ -303,5 +303,5 @@ pub fn run() {
             add_change_request,
         ])
         .run(tauri::generate_context!())
-        .expect("AIOrg could not start");
+        .expect("OmniForge could not start");
 }

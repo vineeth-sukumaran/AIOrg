@@ -72,7 +72,7 @@ export function OtherTools(props: {
     <section className="stack tight" aria-label="Other command-line tools">
       <h2>Connect another command-line tool</h2>
       <p className="soft">
-        For an AI tool AIOrg does not know yet. The model chosen above reads
+        For an AI tool OmniForge does not know yet. The model chosen above reads
         the tool's own help text and works out how to run it. You see the
         exact command, test it and decide.
       </p>
@@ -125,7 +125,7 @@ export function OtherTools(props: {
       {proposal && (
         <div className="panel stack tight">
           <strong>{proposal.name}</strong>
-          <span className="small">AIOrg would run it like this:</span>
+          <span className="small">OmniForge would run it like this:</span>
           <code>{commandLine(proposal)}</code>
           {busy === "check" && (
             <div className="working small" role="status">
@@ -159,7 +159,7 @@ export function OtherTools(props: {
 
       <p className="later">
         A tool added this way is used for conversation and planning only, in
-        AIOrg's own folder and not in your workspace: AIOrg cannot yet check
+        OmniForge's own folder and not in your workspace: OmniForge cannot yet check
         that such a tool leaves files alone. What it uses is not counted, and
         it does not report its plan or limits.
       </p>

@@ -77,7 +77,7 @@ export function Progress(props: { snapshot: Snapshot; onChanged: () => void }) {
               <tr>
                 <th>Tool</th>
                 <th>Left on your plan</th>
-                <th>AIOrg may use</th>
+                <th>OmniForge may use</th>
                 <th className="num">Sessions run</th>
                 <th className="num">Tokens in</th>
                 <th className="num">Tokens out</th>
@@ -137,8 +137,8 @@ export function Progress(props: { snapshot: Snapshot; onChanged: () => void }) {
         )}
         <p className="later">
           What is left comes from each tool as it reports it{asked ? `, last asked ${asked}` : ""}.
-          Sessions and tokens are what AIOrg itself ran. Where a tool does not
-          report what is left, AIOrg will measure it from use, which is not
+          Sessions and tokens are what OmniForge itself ran. Where a tool does not
+          report what is left, OmniForge will measure it from use, which is not
           built yet.
         </p>
       </section>

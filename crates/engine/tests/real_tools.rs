@@ -3,7 +3,7 @@
 //! These use a little of your subscription, so they do not run by default:
 //!
 //! ```sh
-//! cargo test -p aiorg-engine --test real_tools -- --ignored --nocapture
+//! cargo test -p omniforge-engine --test real_tools -- --ignored --nocapture
 //! ```
 //!
 //! Run them after a vendor tool updates, to catch changes in its options or
@@ -11,7 +11,7 @@
 
 use std::time::Duration;
 
-use aiorg_engine::tools::{SessionRequest, ToolId, connector, detect};
+use omniforge_engine::tools::{SessionRequest, ToolId, connector, detect};
 
 fn probe(tool: ToolId) {
     let info = detect(tool);
@@ -84,19 +84,19 @@ fn real_antigravity_answers() {
 }
 
 /// Reaches a model service through each tool that can carry one. Set
-/// `AIORG_TEST_SERVICE_URL` to the service's address, `AIORG_TEST_SERVICE_MODEL`
-/// to one of its models, and `AIORG_TEST_SERVICE_KEY` to the name of the
+/// `OMNIFORGE_TEST_SERVICE_URL` to the service's address, `OMNIFORGE_TEST_SERVICE_MODEL`
+/// to one of its models, and `OMNIFORGE_TEST_SERVICE_KEY` to the name of the
 /// variable that holds its key. `tests/e2e/fake-service.mjs` is a stand-in
 /// service that answers READY and costs nothing.
 #[test]
 #[ignore = "needs a model service, real or the stand-in"]
 fn real_carriers_reach_a_service() {
-    use aiorg_engine::tools::ServiceAccess;
+    use omniforge_engine::tools::ServiceAccess;
 
-    let url = std::env::var("AIORG_TEST_SERVICE_URL").expect("set AIORG_TEST_SERVICE_URL");
-    let model = std::env::var("AIORG_TEST_SERVICE_MODEL").unwrap_or_else(|_| "test".into());
-    let key_variable = std::env::var("AIORG_TEST_SERVICE_KEY").ok();
-    let only = std::env::var("AIORG_TEST_CARRIER").ok();
+    let url = std::env::var("OMNIFORGE_TEST_SERVICE_URL").expect("set OMNIFORGE_TEST_SERVICE_URL");
+    let model = std::env::var("OMNIFORGE_TEST_SERVICE_MODEL").unwrap_or_else(|_| "test".into());
+    let key_variable = std::env::var("OMNIFORGE_TEST_SERVICE_KEY").ok();
+    let only = std::env::var("OMNIFORGE_TEST_CARRIER").ok();
 
     for tool in ToolId::CARRIERS {
         if only.as_deref().is_some_and(|name| name != tool.name()) {
@@ -115,8 +115,8 @@ fn real_carriers_reach_a_service() {
             model: Some(model.clone()),
             write_access: false,
             service: Some(ServiceAccess {
-                id: "aiorgtest".into(),
-                name: "AIOrg test".into(),
+                id: "omniforgetest".into(),
+                name: "OmniForge test".into(),
                 base_url: url.clone(),
                 key_variable: key_variable.clone(),
             }),

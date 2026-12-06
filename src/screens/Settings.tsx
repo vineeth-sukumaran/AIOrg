@@ -83,7 +83,7 @@ export function Settings(props: {
           </tbody>
         </table>
         <p className="soft">
-          AIOrg starts each vendor's own tool on this PC with the sign-in you
+          OmniForge starts each vendor's own tool on this PC with the sign-in you
           already have there. It does not read, store or send your logins.
         </p>
       </section>

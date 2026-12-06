@@ -60,10 +60,10 @@ pub struct Engine {
     /// seat is working exactly while one of its sessions runs.
     working: Mutex<HashMap<String, String>>,
     /// When set, records are committed on this PC and not sent to GitHub.
-    /// Set by AIORG_KEEP_LOCAL, for test runs.
+    /// Set by OMNIFORGE_KEEP_LOCAL, for test runs.
     keep_records_local: bool,
     /// Stands in for the repository's address in test runs, so that they
-    /// never write to a real repository. Set by AIORG_TEST_REPOSITORY.
+    /// never write to a real repository. Set by OMNIFORGE_TEST_REPOSITORY.
     git_remote: Option<String>,
 }
 
@@ -213,8 +213,8 @@ impl Engine {
             connectors,
             write: Mutex::new(()),
             working: Mutex::new(HashMap::new()),
-            keep_records_local: std::env::var_os("AIORG_KEEP_LOCAL").is_some(),
-            git_remote: std::env::var("AIORG_TEST_REPOSITORY")
+            keep_records_local: std::env::var_os("OMNIFORGE_KEEP_LOCAL").is_some(),
+            git_remote: std::env::var("OMNIFORGE_TEST_REPOSITORY")
                 .ok()
                 .filter(|address| !address.trim().is_empty()),
         })
@@ -339,7 +339,7 @@ impl Engine {
             && !self.key_variable_set(variable)
         {
             return Err(EngineError::Rule(format!(
-                "the variable {variable}, which holds the key for {}, is not set for AIOrg. Set it, then close AIOrg and open it again",
+                "the variable {variable}, which holds the key for {}, is not set for OmniForge. Set it, then close OmniForge and open it again",
                 service.name
             )));
         }
@@ -447,7 +447,7 @@ impl Engine {
             .unwrap_or_default();
         if let Some(known) = ToolId::ALL.into_iter().find(|t| t.command() == stem) {
             return Err(EngineError::Rule(format!(
-                "AIOrg already knows {}. Choose it on the first step",
+                "OmniForge already knows {}. Choose it on the first step",
                 known.name()
             )));
         }
@@ -1752,17 +1752,17 @@ mod tests {
     #[test]
     fn a_service_cannot_be_used_without_its_key_variable_or_through_another_tool() {
         let f = fixture(None);
-        with_service(&f, Some("AIORG_NO_SUCH_VARIABLE"));
+        with_service(&f, Some("OMNIFORGE_NO_SUCH_VARIABLE"));
         let model = Some("open_router::maker/big".to_string());
 
         let probe = f.engine.probe(ToolId::Codex, model.clone()).unwrap();
         assert!(!probe.answered);
         assert!(
-            probe.message.contains("AIORG_NO_SUCH_VARIABLE"),
+            probe.message.contains("OMNIFORGE_NO_SUCH_VARIABLE"),
             "{}",
             probe.message
         );
-        assert!(probe.message.contains("is not set for AIOrg"));
+        assert!(probe.message.contains("is not set for OmniForge"));
 
         let other = f.engine.probe(ToolId::ClaudeCode, model).unwrap();
         assert!(
@@ -1879,7 +1879,7 @@ mod tests {
         );
         let missing =
             f.engine
-                .profile_propose("aiorg-no-such-tool", ToolId::ClaudeCode, owner.clone());
+                .profile_propose("omniforge-no-such-tool", ToolId::ClaudeCode, owner.clone());
         assert!(
             missing
                 .unwrap_err()

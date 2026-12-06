@@ -13,7 +13,7 @@ export const WATCH_FOR_MS = 10 * 60 * 1000;
 /**
  * Shown for a tool that is installed but not signed in. One button opens
  * the tool's own sign-in in a window; the customer signs in there, and
- * AIOrg sees nothing of it. After the button, the tool is asked again every
+ * OmniForge sees nothing of it. After the button, the tool is asked again every
  * few seconds, so the customer never has to come back and press anything.
  * The guide is taken away by whoever shows it once the tool is signed in.
  */
@@ -78,7 +78,7 @@ export function SignInGuide(props: {
       <span className="status bad">
         <span className="dot bad" />
         <span>
-          {name} is not signed in. {props.why ?? `AIOrg cannot use it until you sign in to it once.`}
+          {name} is not signed in. {props.why ?? `OmniForge cannot use it until you sign in to it once.`}
         </span>
       </span>
       <div className="row">
@@ -98,19 +98,19 @@ export function SignInGuide(props: {
       {watching !== null && (
         <span className="working small">
           <span className="dot" />
-          Waiting for you to sign in. AIOrg carries on by itself when you have.
+          Waiting for you to sign in. OmniForge carries on by itself when you have.
         </span>
       )}
       {steps && <span className="small">{steps}</span>}
       {gaveUp && (
         <span className="small">
-          AIOrg stopped waiting after ten minutes. Press Check again when you
+          OmniForge stopped waiting after ten minutes. Press Check again when you
           have signed in.
         </span>
       )}
       {!steps && (
         <span className="soft small">
-          This opens {name}'s own sign-in. AIOrg never sees your login.
+          This opens {name}'s own sign-in. OmniForge never sees your login.
         </span>
       )}
       {error && (

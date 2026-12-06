@@ -8,7 +8,7 @@ import { modelText, toolAndModel, usageText } from "../format";
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
- * The entrance test for the model chosen as product owner. AIOrg sets the
+ * The entrance test for the model chosen as product owner. OmniForge sets the
  * tasks and scores the answer itself; setup cannot finish without a pass.
  */
 export function EntranceTest(props: { tool: ToolId; model: string | null }) {
@@ -50,7 +50,7 @@ export function EntranceTest(props: { tool: ToolId; model: string | null }) {
     <section className="stack tight" aria-label="Entrance test">
       <h2>Entrance test</h2>
       <p className="soft">
-        Before a model becomes your product owner, AIOrg gives it a short test
+        Before a model becomes your product owner, OmniForge gives it a short test
         and checks the answers itself. It does not go by the model's name or by
         what the model says about itself.
       </p>

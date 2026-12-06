@@ -228,7 +228,7 @@ pub(crate) fn key_entry_script(variable: &str, service: &str) -> String {
         "Write-Host 'Paste the key for {service} and press Enter. It is not shown while you type.'\r\n\
          $secure = Read-Host -AsSecureString\r\n\
          $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))\r\n\
-         if ($plain) {{ [Environment]::SetEnvironmentVariable('{variable}', $plain, 'User'); Write-Host 'Saved for your Windows account. Close AIOrg and open it again so it can be used.' }} else {{ Write-Host 'Nothing was entered, so nothing was saved.' }}\r\n"
+         if ($plain) {{ [Environment]::SetEnvironmentVariable('{variable}', $plain, 'User'); Write-Host 'Saved for your Windows account. Close OmniForge and open it again so it can be used.' }} else {{ Write-Host 'Nothing was entered, so nothing was saved.' }}\r\n"
     )
 }
 
@@ -268,14 +268,14 @@ fn open_key_window(variable: &str, service: &str) -> Result<Opened> {
     .ok_or_else(by_hand)?;
     command.spawn().map_err(|_| by_hand())?;
     Ok(Opened {
-        steps: "A window opens. Paste the key there and press Enter. Then close AIOrg and open it again so the key can be used.".to_string(),
+        steps: "A window opens. Paste the key there and press Enter. Then close OmniForge and open it again so the key can be used.".to_string(),
     })
 }
 
 #[cfg(not(windows))]
 fn open_key_window(variable: &str, _service: &str) -> Result<Opened> {
     Err(EngineError::Rule(format!(
-        "on Linux the key is set by hand. Add this line to your shell profile, sign in again and open AIOrg again: export {variable}=\"your key\""
+        "on Linux the key is set by hand. Add this line to your shell profile, sign in again and open OmniForge again: export {variable}=\"your key\""
     )))
 }
 
@@ -354,7 +354,7 @@ mod tests {
         // PATH is set wherever tests run.
         assert!(key_state("PATH").in_app);
         assert!(key_state("PATH").saved);
-        let none = key_state("AIORG_NO_SUCH_VARIABLE");
+        let none = key_state("OMNIFORGE_NO_SUCH_VARIABLE");
         assert!(!none.in_app);
         // Something that is not a variable's name is never looked up.
         assert!(!key_state("x'); Remove-Item y; ('").saved);

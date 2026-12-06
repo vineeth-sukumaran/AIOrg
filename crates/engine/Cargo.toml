@@ -1,6 +1,6 @@
 [package]
-name = "aiorg-engine"
-description = "The AIOrg engine: seats, work packages, knowledge claims, setup and vendor tool connectors."
+name = "omniforge-engine"
+description = "The OmniForge engine: seats, work packages, knowledge claims, setup and vendor tool connectors."
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

@@ -48,7 +48,8 @@ impl Connector for ClaudeCode {
         // argument, which avoids quoting problems on Windows.
         let card_file = match &request.role_card {
             Some(card) => {
-                let path = std::env::temp_dir().join(format!("{}.md", ids::new_id("aiorg-role")));
+                let path =
+                    std::env::temp_dir().join(format!("{}.md", ids::new_id("omniforge-role")));
                 std::fs::write(&path, card)?;
                 Some(path)
             }

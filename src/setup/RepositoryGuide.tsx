@@ -125,14 +125,14 @@ export function RepositoryGuide(props: {
   return (
     <div className="stack">
       <p className="soft">
-        AIOrg keeps everything the agents produce in a private repository on
+        OmniForge keeps everything the agents produce in a private repository on
         GitHub, a website that stores a project's files and their history. A
         free account is enough.
       </p>
 
       {git && !git.installed && (
         <div className="problem" role="status">
-          <strong>Git is not installed on this PC.</strong> AIOrg uses it to
+          <strong>Git is not installed on this PC.</strong> OmniForge uses it to
           reach GitHub. Install it with the default choices, then look again.
           <div className="row" style={{ marginTop: 8 }}>
             <button className="btn" onClick={() => void open(GET_GIT)}>

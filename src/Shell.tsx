@@ -101,7 +101,7 @@ export function Shell(props: { setup: SetupState; onChangeSetup: () => void }) {
       <aside className="rail">
         <div className="wordmark">
           <Mark />
-          AIOrg
+          OMNIFORGE
         </div>
         <nav className="nav" aria-label="Screens">
           {SCREENS.map((s) => (

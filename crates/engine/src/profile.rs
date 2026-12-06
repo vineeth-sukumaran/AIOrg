@@ -125,7 +125,7 @@ impl Profile {
             let lower = arg.to_lowercase();
             if let Some(word) = UNSAFE_WORDS.iter().find(|w| lower.contains(**w)) {
                 return Some(format!(
-                    "the option {arg} would switch off the tool's own safety checks ({word}). AIOrg does not run a tool that way"
+                    "the option {arg} would switch off the tool's own safety checks ({word}). OmniForge does not run a tool that way"
                 ));
             }
         }

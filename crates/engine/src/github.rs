@@ -221,7 +221,7 @@ pub fn check_repository(input: &str) -> RepositoryCheck {
     let Ok(git) = which::which("git") else {
         return RepositoryCheck::failed(
             CheckProblem::GitMissing,
-            "Git is not installed on this PC. AIOrg needs it to reach GitHub.".to_string(),
+            "Git is not installed on this PC. OmniForge needs it to reach GitHub.".to_string(),
             Some(address),
         );
     };
