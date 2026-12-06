@@ -29,6 +29,61 @@ Rules:
 - Keep answers short and in plain language.
 ";
 
+/// What the product owner is asked when it drafts or redrafts the plan.
+/// The answer is read by `Plan::from_answer`.
+pub fn plan_request(conversation: &str, current: Option<&str>, changes: Option<&str>) -> String {
+    let mut request = String::from(PLAN_REQUEST);
+    request.push_str("\nThe conversation with the customer so far:\n\n");
+    request.push_str(if conversation.trim().is_empty() {
+        "(nothing yet)\n"
+    } else {
+        conversation
+    });
+    if let Some(plan) = current {
+        request.push_str("\nThe plan as it stands now:\n\n");
+        request.push_str(plan);
+        request.push('\n');
+    }
+    if let Some(changes) = changes {
+        request.push_str("\nThe customer asks for these changes to the plan:\n\n");
+        request.push_str(changes.trim());
+        request.push('\n');
+    }
+    request
+}
+
+const PLAN_REQUEST: &str = r#"Write the plan for this product. Answer with one JSON object and nothing else, with exactly these fields:
+
+{
+  "summary": "one short paragraph on what the product is and for whom",
+  "industry": {
+    "name": "the kind of product or industry, for example General software",
+    "why": "why you think so, from what the customer said",
+    "standards": ["standards or regulations that may apply"],
+    "rigour": "how careful the work has to be, and why",
+    "extra_roles": [{"title": "a role this industry needs beyond the usual ones", "why": "what for"}],
+    "extra_evidence": ["a record this industry expects beyond requirements, design, tests and results"]
+  },
+  "features": [
+    {
+      "name": "what the customer will experience, in their words",
+      "description": "one or two sentences",
+      "stage": 1,
+      "examples": ["a concrete case the customer can check, with real values"]
+    }
+  ],
+  "rules": ["a decision that holds for the whole product"],
+  "open_questions": ["something you still need from the customer"]
+}
+
+How to fill it in:
+- A feature is something the customer experiences, not a technical part.
+- Every feature needs at least one acceptance example.
+- "stage" is the order to build in, starting at 1. Give two features the same stage only if they can be built at the same time.
+- Under "industry", name a standard or regulation only if you are sure it exists and applies. These are a proposal the customer will confirm, so say in "why" what you are unsure of. If nothing special applies, use "General software" and leave the lists empty.
+- Do not invent requirements, and do not guess answers to open questions.
+"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -38,5 +93,18 @@ mod tests {
         let card = starter(Role::ProductOwner).unwrap();
         assert!(card.contains("acceptance examples"));
         assert!(starter(Role::Developer).is_none());
+    }
+
+    #[test]
+    fn the_plan_request_carries_the_conversation_the_plan_and_the_changes() {
+        let first = plan_request("Customer: a to-do list\n\n", None, None);
+        assert!(first.contains("one JSON object"));
+        assert!(first.contains("Customer: a to-do list"));
+        assert!(!first.contains("as it stands now"));
+
+        let again = plan_request("", Some("{\"version\":1}"), Some(" add due dates "));
+        assert!(again.contains("(nothing yet)"));
+        assert!(again.contains("{\"version\":1}"));
+        assert!(again.ends_with("add due dates\n"));
     }
 }

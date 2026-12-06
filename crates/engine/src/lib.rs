@@ -15,11 +15,14 @@ pub mod github;
 pub mod ids;
 pub mod knowledge;
 pub mod lifecycle;
+pub mod plan;
+pub mod repo;
 pub mod rolecards;
 pub mod scheduler;
 pub mod seat;
 pub mod setup;
 pub mod store;
+pub mod time;
 pub mod tools;
 pub mod work;
 

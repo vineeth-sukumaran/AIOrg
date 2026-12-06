@@ -56,8 +56,8 @@ export function Progress(props: { snapshot: Snapshot; onChanged: () => void }) {
         </div>
         {!anyWork && (
           <p className="later">
-            No work packages yet. Agreeing the plan and building from it are
-            not part of this version, so these stay at zero for now.
+            No work packages yet. Building from the approved plan is not part
+            of this version, so these stay at zero for now.
           </p>
         )}
       </section>

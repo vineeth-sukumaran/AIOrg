@@ -1020,6 +1020,196 @@ fieldset.plain > legend {
 
 /* ---- narrow windows ---------------------------------------------------- */
 
+/* ---- plan -------------------------------------------------------------- */
+
+/* One part of the plan the customer approves: a ruled heading with the
+   approval on its right, then the content. */
+.part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+
+.part-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  flex-wrap: wrap;
+  border-top: 2px solid var(--ink);
+  padding-top: var(--s3);
+}
+
+/* An id from the records, like F-001-A1. */
+.ref {
+  font-family: var(--display);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--teal-deep);
+  white-space: nowrap;
+}
+
+.feature {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+
+.examples {
+  margin: var(--s1) 0 0;
+  border-left: 1px solid var(--line);
+  padding-left: var(--s3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  max-width: var(--measure);
+}
+
+.examples > div {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: var(--s3);
+  align-items: baseline;
+}
+
+.examples dd {
+  margin: 0;
+}
+
+.plain {
+  margin: 0;
+  padding-left: 18px;
+  max-width: var(--measure);
+}
+
+.stages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  max-width: var(--measure);
+}
+
+.stages > li {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: var(--s3);
+  padding: var(--s2) 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.stages .plain {
+  list-style: none;
+  padding: 0;
+}
+
+.stage-name {
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 18px;
+}
+
+.facts.wide {
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: var(--s2) var(--s3);
+  font-size: 16px;
+  max-width: 820px;
+}
+
+/* ---- organisation ------------------------------------------------------ */
+
+/* Seats drawn by who recruited whom: each level hangs from a ruled line
+   that comes down from the seat above. */
+.tree,
+.tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tree ul {
+  margin-left: var(--s4);
+  padding-left: var(--s5);
+  border-left: 1px solid var(--line);
+}
+
+.tree li {
+  position: relative;
+  padding-top: var(--s3);
+}
+
+.tree ul > li::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--s5));
+  top: calc(var(--s3) + 22px);
+  width: var(--s5);
+  border-top: 1px solid var(--line);
+}
+
+/* The line stops at the last seat of a level. */
+.tree ul > li:last-child::after {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--s5) - 1px);
+  top: calc(var(--s3) + 23px);
+  bottom: 0;
+  width: 1px;
+  background: var(--paper);
+}
+
+.seat {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 300px;
+  max-width: 100%;
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  border-left: 3px solid var(--line);
+  border-radius: 2px;
+  padding: var(--s2) var(--s3);
+}
+
+.seat.at-work {
+  border-left-color: var(--amber);
+}
+
+.seat-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s2);
+}
+
+.seat-name strong {
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.activity {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 820px;
+}
+
+.activity li {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: var(--s3);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.activity time {
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 860px) {
   .frame {
     grid-template-columns: minmax(0, 1fr);
@@ -1109,6 +1299,18 @@ fieldset.plain > legend {
   .turn {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
+  }
+
+  .facts.wide,
+  .activity li,
+  .stages > li,
+  .examples > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .seat {
+    min-width: 0;
   }
 
   h1 {

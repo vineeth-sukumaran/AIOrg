@@ -9,6 +9,8 @@ import { SignInGuide } from "../setup/SignInGuide";
 /** The conversation between the customer and the product owner. */
 export function OwnerChat(props: {
   owner: ProductOwnerChoice | null;
+  /** What the product owner is doing right now, if anything. */
+  working: string | null;
   onAnswered: () => void;
 }) {
   const [turns, setTurns] = useState<ChatTurn[] | null>(null);
@@ -44,9 +46,18 @@ export function OwnerChat(props: {
     void load();
   }, []);
 
+  // The product owner may be at work on something this screen did not
+  // start, or started before it was last opened. Show the result when done.
+  const elsewhere = pending === null ? props.working : null;
+  const wasWorking = useRef(false);
+  useEffect(() => {
+    if (wasWorking.current && !elsewhere) void load();
+    wasWorking.current = elsewhere !== null;
+  }, [elsewhere]);
+
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [turns, pending]);
+  }, [turns, pending, props.working]);
 
   const send = async () => {
     const message = draft.trim();
@@ -77,9 +88,9 @@ export function OwnerChat(props: {
         <p className="soft">
           {toolAndModel(props.owner?.tool ?? null, props.owner?.model ?? null)}
         </p>
-        <p className="later">
-          This version stops at the conversation. Turning it into an agreed
-          plan and building from it are not built yet.
+        <p className="soft">
+          When the goals are clear, open Plan and have the product owner draft
+          the plan for your approval.
         </p>
       </header>
 
@@ -110,6 +121,15 @@ export function OwnerChat(props: {
               </div>
             </div>
           </>
+        )}
+        {elsewhere && (
+          <div className="turn owner">
+            <div className="who">Product owner</div>
+            <div className="working" role="status">
+              <span className="dot" />
+              {elsewhere}. This can take a few minutes.
+            </div>
+          </div>
         )}
         <div ref={end} />
       </div>
@@ -154,7 +174,7 @@ export function OwnerChat(props: {
           <button
             className="btn primary"
             type="submit"
-            disabled={pending !== null || !draft.trim()}
+            disabled={pending !== null || elsewhere !== null || !draft.trim()}
           >
             Send
           </button>

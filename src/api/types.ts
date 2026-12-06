@@ -138,6 +138,72 @@ export interface Chat {
   turns: ChatTurn[];
 }
 
+/** One concrete case the customer can check a feature against. */
+export interface Example {
+  id: string;
+  text: string;
+}
+
+export interface Feature {
+  id: string;
+  name: string;
+  description: string;
+  examples: Example[];
+}
+
+/** Features built at the same time. Stages follow each other in order. */
+export interface Stage {
+  features: string[];
+}
+
+export interface ExtraRole {
+  title: string;
+  why: string;
+}
+
+/** What the product's industry adds: the product owner's proposal. */
+export interface Industry {
+  name: string;
+  why: string;
+  standards: string[];
+  rigour: string;
+  extra_roles: ExtraRole[];
+  extra_evidence: string[];
+}
+
+/** The three things the customer approves. */
+export type Part = "Examples" | "Rollout" | "Rules";
+
+/** Where the approved plan was saved. */
+export interface Saved {
+  /** Empty when nothing could be saved. */
+  commit: string;
+  on_github: boolean;
+  problem: string | null;
+}
+
+export interface Plan {
+  version: number;
+  summary: string;
+  industry: Industry;
+  features: Feature[];
+  rollout: Stage[];
+  rules: string[];
+  open_questions: string[];
+  /** When each part was approved, in seconds since 1970. */
+  approved: Partial<Record<Part, number>>;
+  drafted_at: number;
+  drafted_by: string;
+  saved: Saved | null;
+}
+
+/** Something that happened in the organisation. */
+export interface Event {
+  at: number;
+  seat: string | null;
+  text: string;
+}
+
 export type Urgency = "Immediate" | "Backlog";
 export type ChangeStatus = "New" | "Planned" | "Done" | "Rejected";
 
@@ -164,6 +230,10 @@ export interface SeatView {
   standing: boolean;
   tool: ToolId | null;
   model: string | null;
+  /** The seat that recruited this one; null for the product owner. */
+  recruited_by: string | null;
+  /** What the seat is doing right now, if it is working. */
+  working_on: string | null;
 }
 
 export interface ProcessView {
@@ -208,6 +278,10 @@ export interface Snapshot {
   work: WorkCounts;
   change_requests: ChangeRequest[];
   usage: ToolUsageView[];
+  /** The latest events, newest first. */
+  activity: Event[];
+  /** What the industry adds, once the customer approved it. */
+  industry: Industry | null;
 }
 
 export interface AppInfo {
@@ -234,6 +308,11 @@ export interface Api {
   snapshot(): Promise<Snapshot>;
   chatHistory(): Promise<Chat>;
   chatSend(message: string): Promise<ChatTurn>;
+  plan(): Promise<Plan | null>;
+  /** Drafts the plan, or redrafts it with the changes asked for. */
+  planDraft(changes: string | null): Promise<Plan>;
+  planApprove(part: Part): Promise<Plan>;
+  planSave(): Promise<Plan>;
   addChangeRequest(text: string, urgency: Urgency): Promise<ChangeRequest>;
   /** Opens a folder picker. Resolves to null when the customer cancels. */
   pickFolder(): Promise<string | null>;

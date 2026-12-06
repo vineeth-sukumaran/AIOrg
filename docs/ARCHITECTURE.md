@@ -37,16 +37,44 @@ nothing in this repository depends on it.
 | `setup` | The customer's setup choices and what is still missing. |
 | `budget` | A record of what each session used. |
 | `chat` | The conversation with the product owner. |
+| `plan` | The plan the product owner drafts: features and acceptance examples with ids, rollout stages, rules and the industry proposal. Reads the product owner's answer, holds the customer's three approvals, and writes the record pages. |
+| `repo` | Keeps records in the product's repository: makes the workspace a copy of it, commits exactly the record files with the customer's Git identity, and sends them with the customer's Git sign-in. |
+| `time` | Writes times for records. |
 | `rolecards` | The minimal starter role card. The real ones are not in this repository. |
 | `tools` | Finding vendor tools, and one connector per tool that runs sessions and asks the tool about its plan, models and limits. |
 | `github` | Guides the customer to the product's repository: builds the link to GitHub's own "new repository" page, reads the address they paste, and checks that Git can reach it. Creates nothing and handles no login. |
 | `store` | Saves each kind of data as one JSON file, replaced whole on every save. |
 | `engine` | The entry point that ties these together. |
 
-`seat`, `work`, `scheduler` and `knowledge` are complete as models with
-tests. Version 0.1 only drives `seat` (the product owner) and change
-requests from the app; the rest waits for the planning and build
-milestones.
+`work`, `scheduler` and `knowledge` are complete as models with tests but
+not yet driven by the app. The app drives `seat` (the product owner, and
+the seats it recruits when the plan is approved), `plan`, `repo` and change
+requests; the rest waits for the build milestone.
+
+## The plan and its records
+
+The product owner drafts the plan in one read-only session and answers with
+one JSON object, which `plan` checks and gives ids (`F-001`, `F-001-A1`). A
+plan that cannot be checked is refused with the reason and the old plan
+stays. Asking for changes makes a new version, which has to be approved
+again.
+
+The customer approves three parts. With all three approved the engine
+writes the records into the folder `product` of the workspace, commits only
+those files and pushes. If the push fails, the plan stays approved and
+committed on the PC, the customer sees Git's reason, and can send it again.
+The first save also makes the product owner recruit the system architect
+and a feature owner for each feature of the first stage, through the same
+rule in `seat` that every recruitment goes through.
+
+A seat does one thing at a time: while one of its sessions runs, the engine
+refuses another, and the snapshot marks the seat as working. That marker is
+kept in memory only. Events (drafted, approved, saved, recruited, failed)
+go to an activity list the Organisation screen shows.
+
+Test runs set `AIORG_TEST_REPOSITORY` to a repository in a folder, which
+then stands in for the address from setup, so a test never writes to a real
+repository.
 
 ## How a session runs
 
@@ -126,16 +154,20 @@ The engine keeps its data in the app's data folder (shown under Settings):
 | `chat.json` | The product owner conversation. |
 | `usage.json` | What each session used. |
 | `discovery.json` | What each tool last reported about itself. |
+| `plan.json` | The plan as it stands, with the approvals and where it was saved. |
+| `activity.json` | The latest events in the organisation. |
 
 Agents work only in the workspace folder the customer chose. The product
 owner reads it but may not change it.
 
 ## Milestones
 
-1. **Foundation and setup** (this version).
-2. **Plan.** The product owner turns the conversation into a feature rollout
-   plan, acceptance examples and rules, kept in the GitHub repository. The
-   customer approves the three.
+1. **Foundation and setup** (done).
+2. **Plan** (this version). The product owner turns the conversation into a
+   feature rollout plan, acceptance examples and rules, kept in the GitHub
+   repository. The customer approves the three. Industry profiles are a
+   proposal by the product owner so far; curated profiles come from the
+   product server.
 3. **Build.** Work packages per component, sessions that write code,
    verification by the opposite seat, merge to the baseline.
 4. **Hire and budget.** Interviews to find the cheapest model that passes

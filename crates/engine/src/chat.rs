@@ -49,6 +49,21 @@ impl Chat {
         self.turns.last().expect("just pushed")
     }
 
+    /// The recent conversation as text, one speaker per paragraph.
+    pub fn transcript(&self, keep_turns: usize) -> String {
+        let start = self.turns.len().saturating_sub(keep_turns);
+        self.turns[start..]
+            .iter()
+            .map(|turn| {
+                let who = match turn.speaker {
+                    Speaker::Customer => "Customer",
+                    Speaker::ProductOwner => "Product owner",
+                };
+                format!("{who}: {}\n\n", turn.text.trim())
+            })
+            .collect()
+    }
+
     /// The prompt for the next product owner session: the recent
     /// conversation, then the customer's new message. Every session starts
     /// fresh, so the conversation so far has to travel with it.

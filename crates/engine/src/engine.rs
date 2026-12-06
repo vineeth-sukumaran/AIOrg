@@ -1,5 +1,6 @@
 //! The one entry point the desktop app talks to.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -11,6 +12,8 @@ use crate::chat::{Chat, ChatTurn};
 use crate::error::{EngineError, Result};
 use crate::github::{self, GitInfo, NewRepositoryLink, RepositoryCheck};
 use crate::lifecycle::{Process, Scope, Side};
+use crate::plan::{Part, Plan, Saved};
+use crate::repo;
 use crate::rolecards;
 use crate::seat::{Org, Role, Seat, SeatState};
 use crate::setup::SetupState;
@@ -24,11 +27,16 @@ const BACKLOG: &str = "backlog";
 const CHAT: &str = "chat";
 const USAGE: &str = "usage";
 const DISCOVERY: &str = "discovery";
+const PLAN: &str = "plan";
+const ACTIVITY: &str = "activity";
+/// How many past events are kept.
+const ACTIVITY_KEPT: usize = 200;
 
 /// How many earlier turns travel with each product owner session.
 const CHAT_CONTEXT_TURNS: usize = 30;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(180);
 const CHAT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+const PLAN_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 const PROBE_PROMPT: &str = "Reply with the single word READY and nothing else.";
 
 type ConnectorFactory = dyn Fn(ToolId) -> Result<Box<dyn Connector>> + Send + Sync;
@@ -39,6 +47,42 @@ pub struct Engine {
     /// Held while data is read, changed and saved, so two commands cannot
     /// overwrite each other. Never held while a vendor tool runs.
     write: Mutex<()>,
+    /// What each seat is doing right now, by seat id. Only in memory: a
+    /// seat is working exactly while one of its sessions runs.
+    working: Mutex<HashMap<String, String>>,
+    /// When set, records are committed on this PC and not sent to GitHub.
+    /// Set by AIORG_KEEP_LOCAL, for test runs.
+    keep_records_local: bool,
+    /// Stands in for the repository's address in test runs, so that they
+    /// never write to a real repository. Set by AIORG_TEST_REPOSITORY.
+    git_remote: Option<String>,
+}
+
+/// A seat at work. The seat is free again when this is dropped, also when
+/// its session fails.
+struct Working<'a> {
+    engine: &'a Engine,
+    seat: String,
+}
+
+impl Drop for Working<'_> {
+    fn drop(&mut self) {
+        self.engine
+            .working
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.seat);
+    }
+}
+
+/// Something that happened in the organisation, for the live view.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Event {
+    /// Seconds since 1970.
+    pub at: u64,
+    /// The seat it concerns, if any.
+    pub seat: Option<String>,
+    pub text: String,
 }
 
 /// The result of sending one short test message through a tool.
@@ -72,6 +116,11 @@ pub struct SeatView {
     pub standing: bool,
     pub tool: Option<ToolId>,
     pub model: Option<String>,
+    /// The seat that recruited this one. None for the product owner, whom
+    /// the customer appoints.
+    pub recruited_by: Option<String>,
+    /// What the seat is doing right now, if it is working.
+    pub working_on: Option<String>,
 }
 
 /// One process of the V with what is happening in it right now.
@@ -123,6 +172,10 @@ pub struct Snapshot {
     pub work: WorkCounts,
     pub change_requests: Vec<ChangeRequest>,
     pub usage: Vec<ToolUsageView>,
+    /// The latest events, newest first.
+    pub activity: Vec<Event>,
+    /// What the product's industry adds, once the customer approved it.
+    pub industry: Option<crate::plan::Industry>,
 }
 
 impl Engine {
@@ -141,6 +194,11 @@ impl Engine {
             store: Store::open(data_dir)?,
             connectors,
             write: Mutex::new(()),
+            working: Mutex::new(HashMap::new()),
+            keep_records_local: std::env::var_os("AIORG_KEEP_LOCAL").is_some(),
+            git_remote: std::env::var("AIORG_TEST_REPOSITORY")
+                .ok()
+                .filter(|address| !address.trim().is_empty()),
         })
     }
 
@@ -345,15 +403,49 @@ impl Engine {
             return Err(EngineError::Rule("write a message first".into()));
         }
 
-        let (state, org, chat) = {
+        let chat: Chat = self.store.load(CHAT)?;
+        // With a plan drafted, the customer will talk about it, so the
+        // product owner gets it to read.
+        let mut prompt = String::new();
+        if let Some(plan) = self.store.load::<Option<Plan>>(PLAN)? {
+            prompt.push_str(
+                "The plan as it stands, for you to refer to. You cannot change it from this conversation: the customer asks for a new draft on the Plan screen.\n\n",
+            );
+            prompt.push_str(&serde_json::to_string_pretty(&plan)?);
+            prompt.push_str("\n\n");
+        }
+        prompt.push_str(&chat.prompt_for(message, CHAT_CONTEXT_TURNS));
+        let (result, tool, seat, _) =
+            self.owner_session(prompt, "Answering the customer", CHAT_TIMEOUT)?;
+
+        let turn = {
+            let _guard = self.lock();
+            let mut chat: Chat = self.store.load(CHAT)?;
+            chat.push_customer(message);
+            let turn = chat
+                .push_product_owner(result.text.trim(), tool, result.usage)
+                .clone();
+            self.store.save(CHAT, &chat)?;
+            turn
+        };
+        self.record_usage(tool, Some(&seat), result.usage, result.cost_usd)?;
+        Ok(turn)
+    }
+
+    /// Runs one session of the product owner seat and marks the seat as
+    /// working while it runs. Returns the result, the tool, the seat id and
+    /// the model chosen for the seat.
+    fn owner_session(
+        &self,
+        prompt: String,
+        doing: &str,
+        timeout: Duration,
+    ) -> Result<(crate::tools::SessionResult, ToolId, String, Option<String>)> {
+        let (state, org) = {
             let _guard = self.lock();
             let mut state: SetupState = self.store.load(SETUP)?;
             state.normalise();
-            (
-                state,
-                self.store.load::<Org>(ORG)?,
-                self.store.load::<Chat>(CHAT)?,
-            )
+            (state, self.store.load::<Org>(ORG)?)
         };
         if !state.completed {
             return Err(EngineError::SetupIncomplete(
@@ -373,27 +465,289 @@ impl Engine {
             _ => self.store.dir().to_path_buf(),
         };
         let request = SessionRequest {
-            prompt: chat.prompt_for(message, CHAT_CONTEXT_TURNS),
+            prompt,
             role_card: rolecards::starter(Role::ProductOwner).map(str::to_string),
             workdir,
             model: seat.model.clone(),
             write_access: false,
-            timeout: CHAT_TIMEOUT,
+            timeout,
         };
-        let result = (self.connectors)(tool)?.run(&request)?;
 
-        let turn = {
+        let _working = self.begin_work(&seat.id, seat.role, doing)?;
+        let result = (self.connectors)(tool)?.run(&request)?;
+        Ok((result, tool, seat.id.clone(), seat.model.clone()))
+    }
+
+    /// Marks a seat as working until the returned value is dropped. A seat
+    /// does one thing at a time, so a second task is refused while the
+    /// first one runs.
+    fn begin_work(&self, seat: &str, role: Role, doing: &str) -> Result<Working<'_>> {
+        let mut working = self.working.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(busy_with) = working.get(seat) {
+            return Err(EngineError::Rule(format!(
+                "the {} is busy ({}). Wait until that is done",
+                role.title().to_lowercase(),
+                busy_with.to_lowercase()
+            )));
+        }
+        working.insert(seat.to_string(), doing.to_string());
+        Ok(Working {
+            engine: self,
+            seat: seat.to_string(),
+        })
+    }
+
+    /// Adds an event to the activity the live view shows. Must be called
+    /// with the write lock held.
+    fn note(&self, seat: Option<&str>, text: String) -> Result<()> {
+        let mut events: Vec<Event> = self.store.load(ACTIVITY)?;
+        events.push(Event {
+            at: crate::ids::now(),
+            seat: seat.map(str::to_string),
+            text,
+        });
+        let extra = events.len().saturating_sub(ACTIVITY_KEPT);
+        events.drain(..extra);
+        self.store.save(ACTIVITY, &events)
+    }
+
+    // ---- the plan ----------------------------------------------------------
+
+    /// The plan as it stands, if one has been drafted.
+    pub fn plan(&self) -> Result<Option<Plan>> {
+        self.store.load(PLAN)
+    }
+
+    /// Has the product owner draft the plan from the conversation, or
+    /// redraft it with the changes the customer asks for. A new draft has
+    /// to be approved again.
+    pub fn plan_draft(&self, changes: Option<&str>) -> Result<Plan> {
+        let drafted = self.draft_plan(changes);
+        // A draft can fail while the customer is on another screen, so the
+        // reason goes into the activity as well. A refusal by a rule ran no
+        // session and is only answered.
+        if let Err(e) = &drafted
+            && !matches!(e, EngineError::Rule(_) | EngineError::SetupIncomplete(_))
+        {
             let _guard = self.lock();
-            let mut chat: Chat = self.store.load(CHAT)?;
-            chat.push_customer(message);
-            let turn = chat
-                .push_product_owner(result.text.trim(), tool, result.usage)
-                .clone();
-            self.store.save(CHAT, &chat)?;
-            turn
+            self.note(
+                None,
+                format!("The product owner could not draft the plan: {e}"),
+            )?;
+        }
+        drafted
+    }
+
+    fn draft_plan(&self, changes: Option<&str>) -> Result<Plan> {
+        let changes = changes.map(str::trim).filter(|c| !c.is_empty());
+        let chat: Chat = self.store.load(CHAT)?;
+        let current: Option<Plan> = self.store.load(PLAN)?;
+        if chat.turns.is_empty() && current.is_none() {
+            return Err(EngineError::Rule(
+                "tell the product owner what you want to build first".into(),
+            ));
+        }
+        let current_json = match &current {
+            Some(plan) => Some(serde_json::to_string_pretty(plan)?),
+            None => None,
         };
-        self.record_usage(tool, Some(&seat.id), result.usage, result.cost_usd)?;
-        Ok(turn)
+        let version = current.as_ref().map_or(1, |p| p.version + 1);
+
+        let (result, tool, seat, model) = self.owner_session(
+            rolecards::plan_request(
+                &chat.transcript(CHAT_CONTEXT_TURNS),
+                current_json.as_deref(),
+                changes,
+            ),
+            if changes.is_some() {
+                "Redrafting the plan"
+            } else {
+                "Drafting the plan"
+            },
+            PLAN_TIMEOUT,
+        )?;
+        self.record_usage(tool, Some(&seat), result.usage, result.cost_usd)?;
+
+        let drafted_by = match result.model.as_deref().or(model.as_deref()) {
+            Some(model) => format!("{}, {model}", tool.name()),
+            None => tool.name().to_string(),
+        };
+        let plan = Plan::from_answer(&result.text, version, &drafted_by)?;
+
+        let _guard = self.lock();
+        if let Some(changes) = changes {
+            // What the customer asked for belongs to the conversation.
+            let mut chat: Chat = self.store.load(CHAT)?;
+            chat.push_customer(&format!("About the plan: {changes}"));
+            chat.push_product_owner(
+                &format!("I have redrafted the plan. It is now version {version}."),
+                tool,
+                result.usage,
+            );
+            self.store.save(CHAT, &chat)?;
+        }
+        self.store.save(PLAN, &Some(plan.clone()))?;
+        self.note(
+            Some(&seat),
+            format!("The product owner drafted plan version {version}"),
+        )?;
+        Ok(plan)
+    }
+
+    /// Records the customer's approval of one part of the plan. With all
+    /// three parts approved, the plan is saved to the repository and the
+    /// product owner recruits the first seats.
+    pub fn plan_approve(&self, part: Part) -> Result<Plan> {
+        {
+            let _guard = self.lock();
+            let mut plan: Plan = self
+                .store
+                .load::<Option<Plan>>(PLAN)?
+                .ok_or_else(|| EngineError::NotFound("a plan to approve".into()))?;
+            if !plan.approved.contains_key(&part) {
+                plan.approve(part);
+                self.store.save(PLAN, &Some(plan.clone()))?;
+                self.note(
+                    None,
+                    format!("You approved: {}", part.title().to_lowercase()),
+                )?;
+            }
+            if !plan.fully_approved() || plan.saved.as_ref().is_some_and(|s| !s.commit.is_empty()) {
+                return Ok(plan);
+            }
+        }
+        self.plan_save()
+    }
+
+    /// Saves the approved plan as records in the product's repository. Can
+    /// be called again when sending to GitHub did not work.
+    pub fn plan_save(&self) -> Result<Plan> {
+        let (mut plan, state, chat) = {
+            let _guard = self.lock();
+            let plan: Plan = self
+                .store
+                .load::<Option<Plan>>(PLAN)?
+                .ok_or_else(|| EngineError::NotFound("a plan to save".into()))?;
+            let mut state: SetupState = self.store.load(SETUP)?;
+            state.normalise();
+            (plan, state, self.store.load::<Chat>(CHAT)?)
+        };
+        if !plan.fully_approved() {
+            return Err(EngineError::Rule(
+                "the plan is saved once all three parts are approved".into(),
+            ));
+        }
+
+        let saved = self.write_records(&plan, &state, &chat);
+        let first_save = plan.saved.as_ref().is_none_or(|s| s.commit.is_empty());
+        plan.saved = Some(saved);
+
+        let _guard = self.lock();
+        self.store.save(PLAN, &Some(plan.clone()))?;
+        let saved = plan.saved.as_ref().expect("just set");
+        if !saved.commit.is_empty() {
+            self.note(
+                None,
+                if saved.on_github {
+                    format!("Plan version {} was saved to the repository", plan.version)
+                } else {
+                    format!("Plan version {} was saved on this PC", plan.version)
+                },
+            )?;
+            if first_save {
+                self.recruit_for(&plan)?;
+            }
+        }
+        Ok(plan)
+    }
+
+    /// Writes the plan's records into the workspace, commits them and sends
+    /// them to the repository. Problems are returned as part of the result,
+    /// so the customer sees how far it got.
+    fn write_records(&self, plan: &Plan, state: &SetupState, chat: &Chat) -> Saved {
+        let not_saved = |problem: String| Saved {
+            commit: String::new(),
+            on_github: false,
+            problem: Some(problem),
+        };
+        let (Some(workspace), Some(repository)) = (
+            state.workspace.as_deref().map(PathBuf::from),
+            self.git_remote.as_deref().or(state.repository.as_deref()),
+        ) else {
+            return not_saved("the repository or the workspace folder is not set".into());
+        };
+
+        let commit = repo::prepare_workspace(&workspace, repository)
+            .and_then(|()| repo::identity(&workspace))
+            .and_then(|customer| {
+                repo::commit_files(
+                    &workspace,
+                    &plan.files(chat, &customer),
+                    &format!("Plan version {} approved by the customer", plan.version),
+                )
+            });
+        let commit = match commit {
+            Ok(commit) => commit,
+            Err(e) => return not_saved(e.to_string()),
+        };
+
+        if self.keep_records_local {
+            return Saved {
+                commit,
+                on_github: false,
+                problem: Some("this run keeps its records on this PC".into()),
+            };
+        }
+        match repo::push(&workspace) {
+            Ok(()) => Saved {
+                commit,
+                on_github: true,
+                problem: None,
+            },
+            Err(e) => Saved {
+                commit,
+                on_github: false,
+                problem: Some(e.to_string()),
+            },
+        }
+    }
+
+    /// The product owner recruits the seats the approved plan needs first:
+    /// the system architect, and a feature owner for each feature of the
+    /// first stage. Must be called with the write lock held.
+    fn recruit_for(&self, plan: &Plan) -> Result<()> {
+        let mut org: Org = self.store.load(ORG)?;
+        let Some(owner) = org.product_owner().map(|s| s.id.clone()) else {
+            return Ok(());
+        };
+        let mut wanted = vec![(Role::SystemArchitect, "product".to_string())];
+        for id in plan
+            .rollout
+            .first()
+            .map(|s| s.features.as_slice())
+            .unwrap_or_default()
+        {
+            if let Some(feature) = plan.feature(id) {
+                wanted.push((
+                    Role::FeatureOwner,
+                    format!("{} {}", feature.id, feature.name),
+                ));
+            }
+        }
+        for (role, scope) in wanted {
+            let before = org.seats.len();
+            let seat = org.recruit(&owner, role, &scope)?.id.clone();
+            if org.seats.len() > before {
+                self.note(
+                    Some(&seat),
+                    format!(
+                        "The product owner recruited the {} for {scope}",
+                        role.title().to_lowercase()
+                    ),
+                )?;
+            }
+        }
+        self.store.save(ORG, &org)
     }
 
     // ---- change requests --------------------------------------------------
@@ -416,7 +770,19 @@ impl Engine {
         let ledger: UsageLedger = self.store.load(USAGE)?;
         let discoveries: Vec<Discovery> = self.store.load(DISCOVERY)?;
 
-        let seats = org.seats.iter().map(seat_view).collect();
+        let working = self
+            .working
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let seats = org
+            .seats
+            .iter()
+            .map(|seat| seat_view(seat, working.get(&seat.id).cloned()))
+            .collect();
+        let mut activity: Vec<Event> = self.store.load(ACTIVITY)?;
+        activity.reverse();
+        activity.truncate(40);
 
         let processes = Process::V
             .into_iter()
@@ -480,11 +846,17 @@ impl Engine {
             },
             change_requests: backlog.change_requests.clone(),
             usage,
+            activity,
+            industry: self
+                .store
+                .load::<Option<Plan>>(PLAN)?
+                .filter(|p| p.approved.contains_key(&Part::Rules))
+                .map(|p| p.industry),
         })
     }
 }
 
-fn seat_view(seat: &Seat) -> SeatView {
+fn seat_view(seat: &Seat, working_on: Option<String>) -> SeatView {
     SeatView {
         id: seat.id.clone(),
         role: seat.role,
@@ -500,6 +872,8 @@ fn seat_view(seat: &Seat) -> SeatView {
         standing: seat.role.standing(),
         tool: seat.tool,
         model: seat.model.clone(),
+        recruited_by: seat.upstream.clone(),
+        working_on,
     }
 }
 
@@ -544,7 +918,11 @@ mod tests {
                 });
             }
             Ok(SessionResult {
-                text: format!("answer {}", self.seen.lock().unwrap().len()),
+                text: if request.prompt.contains("Write the plan for this product") {
+                    PLAN_ANSWER.to_string()
+                } else {
+                    format!("answer {}", self.seen.lock().unwrap().len())
+                },
                 session_id: Some("s".into()),
                 model: Some("fake-model".into()),
                 usage: Usage {
@@ -555,6 +933,65 @@ mod tests {
                 cost_usd: None,
             })
         }
+    }
+
+    /// A plan as a product owner would write it.
+    const PLAN_ANSWER: &str = r#"```json
+{"summary": "A to-do list for the command line.",
+ "industry": {"name": "General software", "why": "A personal tool."},
+ "features": [
+   {"name": "Add a task", "description": "Save a task.", "stage": 1, "examples": ["add saves the task"]},
+   {"name": "List tasks", "description": "Show tasks.", "stage": 2, "examples": ["list shows the task"]}
+ ],
+ "rules": ["One local file."]}
+```"#;
+
+    fn run_git(args: &[&str]) {
+        let done = std::process::Command::new("git")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            done.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&done.stderr)
+        );
+    }
+
+    /// Gives the fixture a repository standing in for GitHub, and makes the
+    /// workspace a copy of it with the customer's name set.
+    fn with_repository(f: &mut Fixture) -> tempfile::TempDir {
+        let remote = tempfile::tempdir().unwrap();
+        let url = remote.path().display().to_string();
+        let workspace = f.workspace.path().display().to_string();
+        run_git(&["init", "--bare", "-q", &url]);
+        run_git(&["clone", "-q", &url, &workspace]);
+        run_git(&["-C", &workspace, "config", "user.name", "A Customer"]);
+        run_git(&[
+            "-C",
+            &workspace,
+            "config",
+            "user.email",
+            "customer@example.com",
+        ]);
+        f.engine.git_remote = Some(url);
+        f.engine.keep_records_local = false;
+        remote
+    }
+
+    /// The files a fresh copy of the repository holds.
+    fn files_in(remote: &tempfile::TempDir) -> Vec<String> {
+        let copy = tempfile::tempdir().unwrap();
+        let target = copy.path().display().to_string();
+        run_git(&["clone", "-q", &remote.path().display().to_string(), &target]);
+        let listed = std::process::Command::new("git")
+            .args(["-C", &target, "ls-files"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&listed.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect()
     }
 
     struct Fixture {
@@ -750,6 +1187,220 @@ mod tests {
         assert_eq!(view.problems.len(), 1);
         assert!(view.problems[0].contains("Claude Code is not signed in"));
         assert!(f.engine.finish_setup().is_err());
+    }
+
+    #[test]
+    fn the_product_owner_drafts_a_plan_from_the_conversation() {
+        let f = fixture(None);
+        complete_setup(&f);
+        assert!(
+            f.engine.plan_draft(None).is_err(),
+            "nothing to plan from yet"
+        );
+        f.engine.chat_send("I want a to-do list").unwrap();
+
+        let plan = f.engine.plan_draft(None).unwrap();
+        assert_eq!(plan.version, 1);
+        assert_eq!(plan.features.len(), 2);
+        assert_eq!(plan.drafted_by, "Claude Code, fake-model");
+        assert_eq!(f.engine.plan().unwrap(), Some(plan));
+
+        let seen = f.seen.lock().unwrap();
+        assert!(seen[1].prompt.contains("Customer: I want a to-do list"));
+        assert!(!seen[1].write_access);
+        drop(seen);
+        let snap = f.engine.snapshot().unwrap();
+        assert!(snap.activity[0].text.contains("drafted plan version 1"));
+    }
+
+    #[test]
+    fn a_failed_draft_is_told_in_the_activity_and_keeps_the_plan() {
+        let f = fixture(Some("limit reached"));
+        complete_setup(&f);
+        // A conversation from before the tool's limit ran out.
+        let mut chat = Chat::default();
+        chat.push_customer("I want a to-do list");
+        f.engine.store.save(CHAT, &chat).unwrap();
+
+        assert!(f.engine.plan_draft(None).is_err());
+        assert_eq!(f.engine.plan().unwrap(), None);
+        let snap = f.engine.snapshot().unwrap();
+        assert!(snap.activity[0].text.contains("could not draft the plan"));
+        assert!(snap.activity[0].text.contains("limit reached"));
+        assert_eq!(snap.seats[0].working_on, None);
+    }
+
+    #[test]
+    fn approving_all_three_parts_saves_the_plan_and_recruits() {
+        let mut f = fixture(None);
+        complete_setup(&f);
+        let remote = with_repository(&mut f);
+        f.engine.chat_send("I want a to-do list").unwrap();
+        f.engine.plan_draft(None).unwrap();
+
+        f.engine.plan_approve(Part::Examples).unwrap();
+        let plan = f.engine.plan_approve(Part::Rollout).unwrap();
+        assert!(plan.saved.is_none(), "two approvals are not enough");
+        assert_eq!(f.engine.snapshot().unwrap().seats.len(), 1);
+
+        let plan = f.engine.plan_approve(Part::Rules).unwrap();
+        let saved = plan.saved.unwrap();
+        assert!(!saved.commit.is_empty());
+        assert!(saved.on_github, "{:?}", saved.problem);
+        let files = files_in(&remote);
+        assert!(files.contains(&"product/requirements/features.md".to_string()));
+        assert!(files.contains(&"product/records/approvals.md".to_string()));
+
+        // The product owner recruits for the first stage only.
+        let snap = f.engine.snapshot().unwrap();
+        let owner = snap.seats[0].id.clone();
+        let recruited: Vec<(String, String)> = snap.seats[1..]
+            .iter()
+            .map(|s| (s.role_title.clone(), s.scope.clone()))
+            .collect();
+        assert_eq!(
+            recruited,
+            [
+                ("System architect".to_string(), "product".to_string()),
+                ("Feature owner".to_string(), "F-001 Add a task".to_string()),
+            ]
+        );
+        assert!(
+            snap.seats[1..]
+                .iter()
+                .all(|s| s.recruited_by.as_ref() == Some(&owner))
+        );
+        assert!(
+            snap.activity
+                .iter()
+                .any(|e| e.text.contains("recruited the system architect"))
+        );
+
+        // Saving again changes nothing and recruits no one twice.
+        let again = f.engine.plan_save().unwrap().saved.unwrap();
+        assert_eq!(again.commit, saved.commit);
+        assert_eq!(f.engine.snapshot().unwrap().seats.len(), 3);
+    }
+
+    #[test]
+    fn a_redraft_must_be_approved_again_and_keeps_the_customers_words() {
+        let f = fixture(None);
+        complete_setup(&f);
+        f.engine.chat_send("I want a to-do list").unwrap();
+        f.engine.plan_draft(None).unwrap();
+        f.engine.plan_approve(Part::Examples).unwrap();
+
+        let plan = f.engine.plan_draft(Some("  add due dates ")).unwrap();
+        assert_eq!(plan.version, 2);
+        assert!(plan.approved.is_empty());
+        let chat = f.engine.chat_history().unwrap();
+        let said = &chat.turns[chat.turns.len() - 2];
+        assert_eq!(said.text, "About the plan: add due dates");
+        {
+            let seen = f.seen.lock().unwrap();
+            let asked = &seen.last().unwrap().prompt;
+            assert!(asked.contains("The plan as it stands now"));
+            assert!(asked.ends_with("add due dates\n"));
+        }
+
+        // In the conversation the product owner has the plan to refer to.
+        f.engine.chat_send("why is listing in stage 2?").unwrap();
+        let seen = f.seen.lock().unwrap();
+        let asked = &seen.last().unwrap().prompt;
+        assert!(asked.starts_with("The plan as it stands, for you to refer to"));
+        assert!(asked.contains("\"F-002\""));
+        assert!(asked.ends_with("why is listing in stage 2?"));
+    }
+
+    #[test]
+    fn a_plan_that_cannot_be_saved_stays_approved_and_can_be_saved_later() {
+        let mut f = fixture(None);
+        complete_setup(&f);
+        f.engine.chat_send("I want a to-do list").unwrap();
+        f.engine.plan_draft(None).unwrap();
+        // The workspace has a file in it and is not a copy of any repository.
+        std::fs::write(f.workspace.path().join("stray.txt"), "x").unwrap();
+        f.engine.git_remote = Some("/nowhere".into());
+        for part in Part::ALL {
+            f.engine.plan_approve(part).unwrap();
+        }
+        let plan = f.engine.plan().unwrap().unwrap();
+        assert!(plan.fully_approved());
+        let saved = plan.saved.unwrap();
+        assert!(saved.commit.is_empty());
+        assert!(
+            saved
+                .problem
+                .unwrap()
+                .contains("not a copy of the repository")
+        );
+        assert_eq!(
+            f.engine.snapshot().unwrap().seats.len(),
+            1,
+            "no one is recruited yet"
+        );
+
+        std::fs::remove_file(f.workspace.path().join("stray.txt")).unwrap();
+        let remote = with_repository(&mut f);
+        let plan = f.engine.plan_save().unwrap();
+        assert!(plan.saved.unwrap().on_github);
+        assert!(!files_in(&remote).is_empty());
+        assert_eq!(f.engine.snapshot().unwrap().seats.len(), 3);
+    }
+
+    #[test]
+    fn records_can_be_kept_on_this_pc() {
+        let mut f = fixture(None);
+        complete_setup(&f);
+        let remote = with_repository(&mut f);
+        f.engine.keep_records_local = true;
+        f.engine.chat_send("I want a to-do list").unwrap();
+        f.engine.plan_draft(None).unwrap();
+        for part in Part::ALL {
+            f.engine.plan_approve(part).unwrap();
+        }
+        let saved = f.engine.plan().unwrap().unwrap().saved.unwrap();
+        assert!(!saved.commit.is_empty());
+        assert!(!saved.on_github);
+        assert!(saved.problem.unwrap().contains("on this PC"));
+        assert!(files_in(&remote).is_empty(), "nothing was sent");
+    }
+
+    #[test]
+    fn a_seat_is_shown_as_working_and_does_one_thing_at_a_time() {
+        let f = fixture(None);
+        complete_setup(&f);
+        let owner = f.engine.snapshot().unwrap().seats[0].id.clone();
+        assert_eq!(f.engine.snapshot().unwrap().seats[0].working_on, None);
+
+        let working = f
+            .engine
+            .begin_work(&owner, Role::ProductOwner, "Drafting the plan")
+            .unwrap();
+        assert_eq!(
+            f.engine.snapshot().unwrap().seats[0].working_on.as_deref(),
+            Some("Drafting the plan")
+        );
+        let refused = f.engine.chat_send("hello").unwrap_err().to_string();
+        assert!(
+            refused.contains("the product owner is busy (drafting the plan)"),
+            "{refused}"
+        );
+        assert!(f.seen.lock().unwrap().is_empty(), "no session was started");
+
+        drop(working);
+        f.engine.chat_send("hello").unwrap();
+        assert_eq!(f.engine.snapshot().unwrap().seats[0].working_on, None);
+    }
+
+    #[test]
+    fn a_seat_is_free_again_after_a_failed_session() {
+        let f = fixture(Some("limit reached"));
+        complete_setup(&f);
+        assert!(f.engine.chat_send("hello").is_err());
+        assert_eq!(f.engine.snapshot().unwrap().seats[0].working_on, None);
+        let again = f.engine.chat_send("hello").unwrap_err().to_string();
+        assert!(again.contains("limit reached"), "{again}");
     }
 
     #[test]

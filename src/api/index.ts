@@ -23,6 +23,10 @@ const desktop: Api = {
   snapshot: () => invoke("snapshot"),
   chatHistory: () => invoke("chat_history"),
   chatSend: (message) => invoke("chat_send", { message }),
+  plan: () => invoke("plan"),
+  planDraft: (changes) => invoke("plan_draft", { changes }),
+  planApprove: (part) => invoke("plan_approve", { part }),
+  planSave: () => invoke("plan_save"),
   addChangeRequest: (text, urgency) =>
     invoke("add_change_request", { text, urgency }),
   pickFolder: async () => {

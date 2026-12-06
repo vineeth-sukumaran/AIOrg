@@ -9,7 +9,7 @@ industry's standard.
 
 Private and proprietary. See `LICENSE`.
 
-## What version 0.2 does
+## What version 0.3 does
 
 - Installs as a normal desktop app on Windows and Linux.
 - Setup in four steps:
@@ -29,6 +29,21 @@ Private and proprietary. See `LICENSE`.
   4. **Reserve.** You set how much of each subscription AIOrg may use.
 - A conversation with the product owner, run through Claude Code, Codex or
   Antigravity with your own sign-in.
+- **The plan.** The product owner turns the conversation into features,
+  acceptance examples you can check, the order to build in, and rules. It
+  also proposes the product's industry and what that adds: standards that
+  may apply, extra roles, extra records. You approve three parts (examples,
+  rollout order, rules and industry) or ask for changes and get a new
+  version.
+- **Records in your repository.** The approved plan is committed to the
+  folder `product` of your repository with your own Git identity and sent
+  to GitHub with your own Git sign-in: features and examples with ids, the
+  rollout order, the rules, the conversation, and what you approved and
+  when.
+- **A live organisation.** When you approve the plan, the product owner
+  recruits the system architect and a feature owner for each feature of the
+  first stage. The Organisation screen draws the seats by who recruited
+  whom, marks the seat that is working right now, and lists what happened.
 - Change requests are recorded as backlog or immediate.
 - A progress screen showing the V, the seats, what is left on each plan as
   the tool reports it, and what AIOrg itself has used.
@@ -38,9 +53,12 @@ Private and proprietary. See `LICENSE`.
 Each of these is modelled and tested in the engine but not yet driven by the
 app. The app says so on the screens concerned.
 
-- Agreeing the plan: feature rollout plan, acceptance examples and rules.
 - Recruiting seats by interview, and the register of which model fits which
-  job.
+  job. Recruited seats have no model and no work yet.
+- Acting on the industry proposal: the extra roles and extra records are
+  written down but not recruited or produced. The proposal comes from the
+  product owner's model, not from someone who knows the standard, and the
+  records do not certify anything by themselves.
 - Running work packages: sessions that write code, verification, merging to
   the baseline on GitHub.
 - Knowledge claims shared between seats.

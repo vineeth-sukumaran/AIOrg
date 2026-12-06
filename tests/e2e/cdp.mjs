@@ -6,6 +6,7 @@
 //    customer's data is not touched (PowerShell):
 //
 //      $env:AIORG_DATA_DIR = "$env:TEMP\aiorg-e2e\data"
+//      $env:AIORG_TEST_REPOSITORY = "$env:TEMP\aiorg-e2e\remote.git"
 //      $env:WEBVIEW2_USER_DATA_FOLDER = "$env:TEMP\aiorg-e2e\webview"
 //      $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9333 --remote-allow-origins=*"
 //      Start-Process .\target\release\aiorg.exe
@@ -26,6 +27,10 @@
 //      ["eval", "javascript"]                    print the value of an expression
 //      ["shot", "name"]                          save a picture of the window as name.png
 //      ["sleep", milliseconds]
+//
+// AIORG_TEST_REPOSITORY names a repository in a folder (make it with
+// `git init --bare`). The approved plan's records go there and not to the
+// repository named in setup. Never approve a plan in a test without it.
 //
 // Pictures go to the folder in AIORG_E2E_OUT, or the current folder.
 // The app runs the customer's real tools, so tests that send messages use a

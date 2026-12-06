@@ -6,6 +6,7 @@ use std::sync::Arc;
 use aiorg_engine::chat::{Chat, ChatTurn};
 use aiorg_engine::engine::{ProbeResult, SetupView, Snapshot};
 use aiorg_engine::github::{GitInfo, NewRepositoryLink, RepositoryCheck};
+use aiorg_engine::plan::{Part, Plan};
 use aiorg_engine::setup::SetupState;
 use aiorg_engine::tools::{Discovery, SignIn, ToolId, ToolInfo};
 use aiorg_engine::work::{ChangeRequest, Urgency};
@@ -137,6 +138,30 @@ async fn chat_send(engine: State<'_, Shared>, message: String) -> CommandResult<
 }
 
 #[tauri::command]
+async fn plan(engine: State<'_, Shared>) -> CommandResult<Option<Plan>> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.plan()).await
+}
+
+#[tauri::command]
+async fn plan_draft(engine: State<'_, Shared>, changes: Option<String>) -> CommandResult<Plan> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.plan_draft(changes.as_deref())).await
+}
+
+#[tauri::command]
+async fn plan_approve(engine: State<'_, Shared>, part: Part) -> CommandResult<Plan> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.plan_approve(part)).await
+}
+
+#[tauri::command]
+async fn plan_save(engine: State<'_, Shared>) -> CommandResult<Plan> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.plan_save()).await
+}
+
+#[tauri::command]
 async fn add_change_request(
     engine: State<'_, Shared>,
     text: String,
@@ -178,6 +203,10 @@ pub fn run() {
             snapshot,
             chat_history,
             chat_send,
+            plan,
+            plan_draft,
+            plan_approve,
+            plan_save,
             add_change_request,
         ])
         .run(tauri::generate_context!())

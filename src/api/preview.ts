@@ -9,6 +9,8 @@ import type {
   ChangeRequest,
   Chat,
   Discovery,
+  Event,
+  Plan,
   ProcessView,
   SeatView,
   SetupState,
@@ -203,6 +205,62 @@ const V: Array<[string, string, ProcessView["side"], ProcessView["scope"], strin
   ["system-test", "System test", "Right", "Feature", "Feature tester", null],
 ];
 
+/** The sample plan, once drafted. */
+let plan: Plan | null = null;
+/** What the sample product owner is doing right now. */
+let ownerWork: string | null = null;
+const activity: Event[] = [];
+const recruited: SeatView[] = [];
+
+const note = (text: string) => activity.unshift({ at: now(), seat: null, text });
+
+function samplePlan(version: number, changes: string | null): Plan {
+  return {
+    version,
+    summary:
+      "A to-do list for the command line, for one person on one PC. This is a sample plan." +
+      (changes ? ` It takes in what you asked for: ${changes}` : ""),
+    industry: {
+      name: "General software",
+      why: "A personal tool that handles no money, health data or safety function.",
+      standards: [],
+      rigour: "Ordinary care: every acceptance example has a test that passes.",
+      extra_roles: [],
+      extra_evidence: [],
+    },
+    features: [
+      {
+        id: "F-001",
+        name: "Add a task",
+        description: "Save a task with a short text.",
+        examples: [
+          { id: "F-001-A1", text: "todo add \"buy milk\" answers Added 1: buy milk" },
+          { id: "F-001-A2", text: "todo add with no text answers that a text is needed" },
+        ],
+      },
+      {
+        id: "F-002",
+        name: "List tasks",
+        description: "Show the open tasks, oldest first.",
+        examples: [{ id: "F-002-A1", text: "After the add above, todo list shows 1 buy milk" }],
+      },
+      {
+        id: "F-003",
+        name: "Mark a task done",
+        description: "A done task leaves the list.",
+        examples: [{ id: "F-003-A1", text: "todo done 1, then todo list shows no tasks" }],
+      },
+    ],
+    rollout: [{ features: ["F-001", "F-002"] }, { features: ["F-003"] }],
+    rules: ["Tasks are kept in one file in the user's home folder.", "No network access."],
+    open_questions: ["Should done tasks be kept so they can be shown later?"],
+    approved: {},
+    drafted_at: now(),
+    drafted_by: "sample data",
+    saved: null,
+  };
+}
+
 function snapshot(): Snapshot {
   const seats: SeatView[] =
     setup.completed && setup.product_owner
@@ -217,7 +275,10 @@ function snapshot(): Snapshot {
             standing: true,
             tool: setup.product_owner.tool,
             model: setup.product_owner.model,
+            recruited_by: null,
+            working_on: ownerWork,
           },
+          ...recruited,
         ]
       : [];
   return {
@@ -255,6 +316,8 @@ function snapshot(): Snapshot {
           cached_input_tokens: sessions[p.tool] * 4100,
         },
       })),
+    activity: structuredClone(activity),
+    industry: plan?.approved.Rules ? structuredClone(plan.industry) : null,
   };
 }
 
@@ -343,8 +406,64 @@ export const preview: Api = {
   discoveries: async () => Object.values(discovered).map((d) => structuredClone(d)),
   snapshot: async () => snapshot(),
   chatHistory: async () => structuredClone(chat),
+  plan: async () => structuredClone(plan),
+  planDraft: async (changes) => {
+    if (chat.turns.length === 0 && !plan) {
+      throw "tell the product owner what you want to build first";
+    }
+    ownerWork = changes ? "Redrafting the plan" : "Drafting the plan";
+    await wait(2500);
+    ownerWork = null;
+    plan = samplePlan((plan?.version ?? 0) + 1, changes);
+    note(`The product owner drafted plan version ${plan.version}`);
+    return structuredClone(plan);
+  },
+  planApprove: async (part) => {
+    if (!plan) throw "a plan to approve was not found";
+    await wait(200);
+    if (!plan.approved[part]) {
+      plan.approved[part] = now();
+      note(`You approved: ${part.toLowerCase()}`);
+    }
+    if (plan.approved.Examples && plan.approved.Rollout && plan.approved.Rules && !plan.saved) {
+      plan.saved = { commit: "sample1", on_github: true, problem: null };
+      note(`Plan version ${plan.version} was saved to the repository`);
+      const seat = (role: SeatView["role"], role_title: string, scope: string, work: string[]) => {
+        recruited.push({
+          id: `seat-sample-${recruited.length + 1}`,
+          role,
+          role_title,
+          work,
+          scope,
+          state: "Active",
+          standing: false,
+          tool: null,
+          model: null,
+          recruited_by: "seat-sample-po",
+          working_on: null,
+        });
+        note(`The product owner recruited the ${role_title.toLowerCase()} for ${scope}`);
+      };
+      seat("SystemArchitect", "System architect", "product", ["System architecture"]);
+      for (const id of plan.rollout[0].features) {
+        const feature = plan.features.find((f) => f.id === id);
+        if (feature) {
+          seat("FeatureOwner", "Feature owner", `${feature.id} ${feature.name}`, [
+            "System requirements",
+          ]);
+        }
+      }
+    }
+    return structuredClone(plan);
+  },
+  planSave: async () => {
+    if (!plan) throw "a plan to save was not found";
+    return structuredClone(plan);
+  },
   chatSend: async (message) => {
+    ownerWork = "Answering the customer";
     await wait(1200);
+    ownerWork = null;
     const tool = setup.product_owner?.tool ?? "ClaudeCode";
     chat.turns.push({
       speaker: "Customer",

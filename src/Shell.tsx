@@ -7,11 +7,13 @@ import { Mark } from "./Mark";
 import { Changes } from "./screens/Changes";
 import { Organisation } from "./screens/Organisation";
 import { OwnerChat } from "./screens/OwnerChat";
+import { Plan } from "./screens/Plan";
 import { Progress } from "./screens/Progress";
 import { Settings } from "./screens/Settings";
 
 const SCREENS = [
   { id: "owner", name: "Product owner" },
+  { id: "plan", name: "Plan" },
   { id: "progress", name: "Progress" },
   { id: "organisation", name: "Organisation" },
   { id: "changes", name: "Change requests" },
@@ -38,6 +40,10 @@ export function Shell(props: { setup: SetupState; onChangeSetup: () => void }) {
 
   useEffect(() => {
     void refresh();
+    // Keep the view live: who is working and what was recruited changes
+    // while the customer watches.
+    const timer = window.setInterval(() => void refresh(), 2000);
+    return () => window.clearInterval(timer);
   }, [refresh, screen]);
 
   useEffect(() => {
@@ -48,10 +54,17 @@ export function Shell(props: { setup: SetupState; onChangeSetup: () => void }) {
   }, []);
 
   const owner = props.setup.product_owner;
+  /** What the product owner seat is doing right now, if anything. */
+  const ownerWork =
+    snapshot?.seats.find((s) => s.role === "ProductOwner")?.working_on ?? null;
 
   let body;
   if (screen === "owner") {
-    body = <OwnerChat owner={owner} onAnswered={() => void refresh()} />;
+    body = (
+      <OwnerChat owner={owner} working={ownerWork} onAnswered={() => void refresh()} />
+    );
+  } else if (screen === "plan") {
+    body = <Plan owner={owner} snapshot={snapshot} onChanged={() => void refresh()} />;
   } else if (error) {
     body = (
       <div className="page">
