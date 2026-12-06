@@ -41,10 +41,7 @@ impl Connector for ClaudeCode {
         if let Some(service) = &request.service {
             return Err(EngineError::ToolFailed {
                 tool: NAME.to_string(),
-                message: format!(
-                    "it cannot reach {}. In this version only Codex can.",
-                    service.name
-                ),
+                message: format!("it cannot reach {}. Codex and OpenCode can.", service.name),
             });
         }
         // The role card goes in a file so no long text is passed as an

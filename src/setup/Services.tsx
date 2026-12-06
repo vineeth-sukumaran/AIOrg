@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
-import { api, errorText } from "../api";
-import type { Billing, ProbeResult, Service } from "../api";
+import { api, errorText, TOOL_NAMES } from "../api";
+import type { Billing, ProbeResult, Service, ToolId } from "../api";
 
 const onWindows = navigator.userAgent.includes("Windows");
 
@@ -17,12 +17,25 @@ const BILLING: { value: Billing; label: string }[] = [
 
 const EMPTY = { name: "", address: "", variable: "", models: "", billing: "PayPerUse" as Billing, input: "", output: "" };
 
+/** Services whose address and usual key variable are known, to save typing. */
+const KNOWN: { label: string; name: string; address: string; variable: string; billing: Billing }[] = [
+  { label: "OpenRouter", name: "OpenRouter", address: "https://openrouter.ai/api/v1", variable: "OPENROUTER_API_KEY", billing: "PayPerUse" },
+  { label: "Google Gemini API", name: "Gemini API", address: "https://generativelanguage.googleapis.com/v1beta/openai", variable: "GEMINI_API_KEY", billing: "PayPerUse" },
+  { label: "LiteLLM on this PC", name: "LiteLLM", address: "http://localhost:4000/v1", variable: "LITELLM_API_KEY", billing: "PayPerUse" },
+  { label: "Ollama on this PC", name: "Ollama", address: "http://localhost:11434/v1", variable: "", billing: "Local" },
+];
+
 /**
  * Model services without a tool of their own: billed per use, a gateway,
  * or a model server on this PC. Codex reaches them. The key stays in a
  * variable on the PC; the app keeps only the variable's name.
  */
-export function Services(props: { services: Service[]; onChange: (services: Service[]) => void }) {
+export function Services(props: {
+  services: Service[];
+  /** The tools chosen above that can reach a service. */
+  carriers: ToolId[];
+  onChange: (services: Service[]) => void;
+}) {
   const [form, setForm] = useState(EMPTY);
   const [adding, setAdding] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -73,8 +86,9 @@ export function Services(props: { services: Service[]; onChange: (services: Serv
         <p className="soft">
           A service with no tool of its own can be added here: one billed for
           what is used, a gateway, or a model server on this PC. AIOrg reaches
-          it through Codex. The key stays in a variable on your PC that Codex
-          reads. AIOrg keeps the variable's name and never the key.
+          it through Codex or OpenCode, whichever you chose above. The key
+          stays in a variable on your PC that the tool reads. AIOrg keeps the
+          variable's name and never the key.
         </p>
       </div>
 
@@ -82,12 +96,34 @@ export function Services(props: { services: Service[]; onChange: (services: Serv
         <ServiceRow
           key={`${service.name}-${i}`}
           service={service}
+          carriers={props.carriers}
           onRemove={() => props.onChange(props.services.filter((_, n) => n !== i))}
         />
       ))}
 
       {adding ? (
         <div className="panel stack">
+          <div className="field">
+            <label htmlFor="service-known">Service</label>
+            <select
+              id="service-known"
+              className="input"
+              defaultValue=""
+              onChange={(e) => {
+                const known = KNOWN.find((k) => k.label === e.target.value);
+                if (known) {
+                  set({ name: known.name, address: known.address, variable: known.variable, billing: known.billing });
+                }
+              }}
+            >
+              <option value="">Another service: fill in below</option>
+              {KNOWN.map((k) => (
+                <option key={k.label} value={k.label}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="field">
             <label htmlFor="service-name">Name</label>
             <input id="service-name" className="input" value={form.name} placeholder="OpenRouter" onChange={(e) => set({ name: e.target.value })} />
@@ -164,8 +200,17 @@ export function Services(props: { services: Service[]; onChange: (services: Serv
   );
 }
 
-function ServiceRow({ service, onRemove }: { service: Service; onRemove: () => void }) {
+function ServiceRow({
+  service,
+  carriers,
+  onRemove,
+}: {
+  service: Service;
+  carriers: ToolId[];
+  onRemove: () => void;
+}) {
   const [keySet, setKeySet] = useState<boolean | null>(null);
+  /** The model and tool being tested now, as "model via tool". */
   const [testing, setTesting] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, ProbeResult | string>>({});
   const variable = service.key_variable;
@@ -178,13 +223,14 @@ function ServiceRow({ service, onRemove }: { service: Service; onRemove: () => v
       .catch(() => setKeySet(null));
   }, [variable]);
 
-  const test = async (model: string) => {
-    setTesting(model);
+  const test = async (model: string, tool: ToolId) => {
+    const which = `${model} via ${tool}`;
+    setTesting(which);
     try {
-      const result = await (await api()).probeTool("Codex", `${service.id}::${model}`);
-      setResults((r) => ({ ...r, [model]: result }));
+      const result = await (await api()).probeTool(tool, `${service.id}::${model}`);
+      setResults((r) => ({ ...r, [which]: result }));
     } catch (e) {
-      setResults((r) => ({ ...r, [model]: errorText(e) }));
+      setResults((r) => ({ ...r, [which]: errorText(e) }));
     }
     setTesting(null);
   };
@@ -203,7 +249,7 @@ function ServiceRow({ service, onRemove }: { service: Service; onRemove: () => v
           <span className="status bad">
             <span className="dot bad" />
             <span>
-              The variable {variable} is not set for AIOrg, so Codex has no
+              The variable {variable} is not set for AIOrg, so no tool has a
               key for this service.
             </span>
           </span>
@@ -229,41 +275,56 @@ function ServiceRow({ service, onRemove }: { service: Service; onRemove: () => v
         </span>
       )}
       <ul className="plain" style={{ listStyle: "none", padding: 0 }}>
-        {service.models.map((model) => {
-          const result = results[model];
-          return (
-            <li key={model} className="stack tight" style={{ padding: "4px 0" }}>
-              <div className="row spread">
-                <span>{model}</span>
-                <button
-                  className="btn"
-                  disabled={testing !== null || !service.id}
-                  onClick={() => void test(model)}
-                >
-                  {result ? "Test again" : "Send test message"}
-                </button>
-              </div>
-              {testing === model && (
-                <div className="working small" role="status">
-                  <span className="dot" />
-                  Asking {model} through Codex.
-                </div>
-              )}
-              {result && testing !== model && (
-                <span className={`status small ${typeof result !== "string" && result.answered ? "" : "bad"}`}>
-                  <span className={`dot ${typeof result !== "string" && result.answered ? "ok" : "bad"}`} />
+        {service.models.map((model) => (
+          <li key={model} className="stack tight" style={{ padding: "4px 0" }}>
+            <div className="row spread">
+              <span>{model}</span>
+              <span className="row">
+                {carriers.map((tool) => (
+                  <button
+                    key={tool}
+                    className="btn"
+                    disabled={testing !== null || !service.id}
+                    onClick={() => void test(model, tool)}
+                  >
+                    Test through {TOOL_NAMES[tool]}
+                  </button>
+                ))}
+              </span>
+            </div>
+            {carriers.length === 0 && (
+              <span className="soft small">
+                Choose Codex or OpenCode above to reach this service.
+              </span>
+            )}
+            {carriers.map((tool) => {
+              const which = `${model} via ${tool}`;
+              const result = results[which];
+              const ok = typeof result !== "string" && result?.answered;
+              if (testing === which) {
+                return (
+                  <div key={tool} className="working small" role="status">
+                    <span className="dot" />
+                    Asking {model} through {TOOL_NAMES[tool]}.
+                  </div>
+                );
+              }
+              if (!result) return null;
+              return (
+                <span key={tool} className={`status small ${ok ? "" : "bad"}`}>
+                  <span className={`dot ${ok ? "ok" : "bad"}`} />
                   <span>
                     {typeof result === "string"
                       ? result
                       : result.answered
-                        ? "Answered the test message."
-                        : `Did not answer the test message. ${sentence(result.message)}.`}
+                        ? `Answered through ${TOOL_NAMES[tool]}.`
+                        : `Did not answer through ${TOOL_NAMES[tool]}. ${sentence(result.message)}.`}
                   </span>
                 </span>
-              )}
-            </li>
-          );
-        })}
+              );
+            })}
+          </li>
+        ))}
       </ul>
     </div>
   );

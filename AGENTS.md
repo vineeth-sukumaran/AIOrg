@@ -73,6 +73,13 @@ built and `docs/ARCHITECTURE.md` for how it fits together.
 - Long texts (prompts, role cards) reach vendor tools through standard
   input or a file, never as a command-line argument. Windows quoting is not
   reliable for long text.
+- Give a tool its settings for the one session (a command-line option or
+  an environment variable) rather than changing the customer's settings
+  file. Where a file has to change, show the customer the exact change,
+  get their approval, keep a backup and offer to undo it. Never write a
+  key into a file.
+- A model service must be reachable through more than one tool
+  (`ToolId::CARRIERS`), so that no single maker's change cuts it off.
 - A test run never writes to a real repository. Approving a plan commits
   records and pushes them, so every run that does it sets
   `AIORG_TEST_REPOSITORY` to a repository in a folder.

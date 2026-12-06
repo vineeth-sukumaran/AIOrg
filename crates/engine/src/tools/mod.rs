@@ -8,6 +8,7 @@ pub mod antigravity;
 pub mod claude;
 pub mod codex;
 pub mod discovery;
+pub mod opencode;
 pub mod process;
 pub mod signin;
 
@@ -26,16 +27,27 @@ pub enum ToolId {
     ClaudeCode,
     Codex,
     Antigravity,
+    OpenCode,
 }
 
 impl ToolId {
-    pub const ALL: [ToolId; 3] = [ToolId::ClaudeCode, ToolId::Codex, ToolId::Antigravity];
+    pub const ALL: [ToolId; 4] = [
+        ToolId::ClaudeCode,
+        ToolId::Codex,
+        ToolId::Antigravity,
+        ToolId::OpenCode,
+    ];
+
+    /// The tools that can reach a model service the customer added. More
+    /// than one, so that such services do not depend on a single tool.
+    pub const CARRIERS: [ToolId; 2] = [ToolId::Codex, ToolId::OpenCode];
 
     pub fn name(self) -> &'static str {
         match self {
             ToolId::ClaudeCode => "Claude Code",
             ToolId::Codex => "Codex",
             ToolId::Antigravity => "Antigravity",
+            ToolId::OpenCode => "OpenCode",
         }
     }
 
@@ -45,6 +57,7 @@ impl ToolId {
             ToolId::ClaudeCode => "Anthropic, on your Claude plan",
             ToolId::Codex => "OpenAI, on your ChatGPT plan",
             ToolId::Antigravity => "Google, for Gemini models",
+            ToolId::OpenCode => "open source, for the services you add",
         }
     }
 
@@ -54,6 +67,7 @@ impl ToolId {
             ToolId::ClaudeCode => "claude",
             ToolId::Codex => "codex",
             ToolId::Antigravity => "agy",
+            ToolId::OpenCode => "opencode",
         }
     }
 
@@ -66,6 +80,9 @@ impl ToolId {
             }
             ToolId::Antigravity => {
                 "Install the Antigravity command-line tool (agy), run it once and sign in with Google."
+            }
+            ToolId::OpenCode => {
+                "Install OpenCode, for example with: npm install -g opencode-ai. It needs no account."
             }
         }
     }
@@ -150,6 +167,31 @@ pub(crate) fn find_in_known_places(id: ToolId, home: &Path) -> Option<Located> {
             home.join(".local").join("bin").join(program_file("claude")),
             "in your user folder",
         )]),
+        ToolId::OpenCode => {
+            // The npm package puts a small script on Windows, not a program.
+            let name = if cfg!(windows) {
+                "opencode.cmd"
+            } else {
+                "opencode"
+            };
+            first(vec![
+                (
+                    home.join("AppData").join("Roaming").join("npm").join(name),
+                    "installed with npm",
+                ),
+                (
+                    home.join(".npm-global").join("bin").join(name),
+                    "installed with npm",
+                ),
+                // Where OpenCode's own installer puts it.
+                (
+                    home.join(".opencode")
+                        .join("bin")
+                        .join(program_file("opencode")),
+                    "in your user folder",
+                ),
+            ])
+        }
         ToolId::Antigravity => {
             let agy = program_file("agy");
             first(vec![
@@ -377,6 +419,7 @@ pub fn connector(id: ToolId) -> Result<Box<dyn Connector>> {
         ToolId::ClaudeCode => Box::new(claude::ClaudeCode::locate()?),
         ToolId::Codex => Box::new(codex::Codex::locate()?),
         ToolId::Antigravity => Box::new(antigravity::Antigravity::locate()?),
+        ToolId::OpenCode => Box::new(opencode::OpenCode::locate()?),
     })
 }
 

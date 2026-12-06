@@ -149,25 +149,39 @@ e-mail address; the app does not read it.
 ## Services without a tool of their own
 
 A service billed per use, a gateway or a model server on the PC has no
-command-line agent. A tool that can talk to any such service carries it;
-today that is Codex. The customer gives the service's address, its models
-and the name of the environment variable that holds its key. For a session
-the engine describes the service to Codex on the command line
-(`-c model_provider=…`, `-c model_providers.<id>.base_url=…`,
-`-c model_providers.<id>.env_key=…`), so the customer's own Codex settings
-are not changed, and Codex reads the key from the variable. The engine
-keeps and passes the variable's name. It looks at whether the variable
-exists, never at its value; the value is in the app's environment only
-because Codex inherits it from there.
+command-line agent. A tool that can talk to any such service carries it.
+There are two such tools (`ToolId::CARRIERS`), so that services do not
+depend on one maker: Codex and the open-source OpenCode. The customer
+gives the service's address, its models and the name of the environment
+variable that holds its key.
+
+The service is described to the tool for the one session, so the
+customer's own settings for that tool are not changed:
+
+- **Codex:** on the command line (`-c model_provider=…`,
+  `-c model_providers.<id>.base_url=…`, `-c model_providers.<id>.env_key=…`).
+- **OpenCode:** in the environment variable `OPENCODE_CONFIG_CONTENT`, as a
+  provider of the OpenAI-compatible kind with `apiKey` set to
+  `{env:<variable>}`. The same settings switch commands off and allow file
+  changes only in a writing session, because OpenCode has no sandbox.
+
+The tool reads the key from the variable. The engine keeps and passes the
+variable's name. It looks at whether the variable exists, never at its
+value; the value is in the app's environment only because the tool
+inherits it from there.
 
 A service's model is kept wherever a model name is kept, as
 `<service id>::<model>`; `Engine::reach` turns that into the model's own
 name and the service's description when a session starts.
 
-Checked against Codex 0.167 on Windows on 6 December 2026 with a made-up
-service: an unknown provider is refused by name, a missing variable is
-reported by name, and with the variable set Codex tries the address. Not
-yet run against a real service.
+Checked on 6 December 2026. Codex 0.167 on Windows with a made-up service:
+an unknown provider is refused by name, a missing variable is reported by
+name, and with the variable set Codex tries the address. OpenCode 1.19.6
+with the stand-in service `tests/e2e/fake-service.mjs`: the request arrives
+with the key from the named variable and the answer and token counts are
+read back, through the engine and through the app. Codex has not yet been
+run against a service that answers (the stand-in speaks the chat format
+only), and neither tool against a real service.
 
 ## What the tools allow when they may write
 
@@ -181,12 +195,16 @@ on. Check again before relying on it: these tools change often.
   network was not reachable. The Temp folder counts as writable. In a
   working folder under `AppData\Local` no command could start at all
   (Windows error 267).
-- **Antigravity 1.5.25.** `--mode auto` is "not available for this account"
-  and the tool carries on in its default mode. There it wrote inside the
-  working folder and ran a command without asking. A write outside was
-  refused because the unattended mode cannot ask; the run then ended with
-  no result and exit code 0. The message names the permission that was
-  needed and points to `permissions.allow` in its settings file.
+- **Antigravity 1.5.25.** `--mode auto` is "not available for this account";
+  `--mode accept-edits` is. Settings can be given for one session with
+  `--settings`, without touching the customer's settings file. With
+  `--sandbox` and `{"toolPermission":"proceed-in-sandbox","enableTerminalSandbox":true}`
+  it wrote inside the working folder and ran a command, and refused a
+  write outside. Allow rules (`permissions.allow`) had no effect in
+  unattended runs, with either spelling tried. After any refused action
+  the run ended with no result and exit code 0, although the tool's
+  documentation says the run continues; the message on standard error
+  names the permission. The connector reports that as a refusal by name.
 - **Claude Code.** Not checked: it was signed out on that PC.
 
 So a refusal looks different in every tool, and one of them ends the whole

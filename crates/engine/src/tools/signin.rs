@@ -22,6 +22,8 @@ pub fn sign_in_args(id: ToolId) -> &'static [&'static str] {
         ToolId::Codex => &["login"],
         // Antigravity has no sign-in command: it asks when it starts.
         ToolId::Antigravity => &[],
+        // OpenCode has no account of its own.
+        ToolId::OpenCode => &[],
     }
 }
 
@@ -37,6 +39,7 @@ pub fn sign_in_steps(id: ToolId) -> &'static str {
         ToolId::Antigravity => {
             "A window opens with Antigravity. Choose to sign in with Google, approve it in your browser, then close the window."
         }
+        ToolId::OpenCode => "OpenCode needs no sign-in. Close the window.",
     }
 }
 

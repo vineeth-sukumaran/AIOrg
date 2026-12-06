@@ -230,9 +230,12 @@ impl SetupState {
                 ));
             }
         }
-        if !self.services.is_empty() && !self.plan(ToolId::Codex).is_some_and(|p| p.enabled) {
+        let carrier_chosen = ToolId::CARRIERS
+            .iter()
+            .any(|tool| self.plan(*tool).is_some_and(|p| p.enabled));
+        if !self.services.is_empty() && !carrier_chosen {
             problems.push(
-                "The services you added are reached through Codex. Choose Codex among the subscriptions as well."
+                "The services you added are reached through Codex or OpenCode. Choose one of the two as well."
                     .to_string(),
             );
         }

@@ -9,7 +9,7 @@ industry's standard.
 
 Private and proprietary. See `LICENSE`.
 
-## What version 0.5 does
+## What version 0.6 does
 
 - Installs as a normal desktop app on Windows and Linux.
 - Setup in four steps:
@@ -23,9 +23,12 @@ Private and proprietary. See `LICENSE`.
      of one you have, then checks that Git can reach it.
      A model service with no tool of its own (billed for what is used, a
      gateway, a model server on the PC) can be added by its address, the
-     name of the variable that holds its key, and its models. Codex
-     reaches it. The key stays in that variable; the app keeps only the
-     variable's name. Each model can be sent a test message.
+     name of the variable that holds its key, and its models. Well-known
+     services are filled in from a list. Two tools can reach a service,
+     Codex and the open-source OpenCode, so that services do not depend on
+     one tool. The key stays in its variable; the app keeps only the
+     variable's name. Each model can be sent a test message through either
+     tool.
   2. **Discover.** Asks each chosen tool about itself and shows what it
      reports: whether it is signed in, your plan, its models, how much of
      the plan is left and any prepaid credits. Nothing is typed in, and
@@ -91,6 +94,9 @@ Download the installer for your system from the repository's Releases page.
 - Windows: the `.exe` setup or the `.msi`. The installers are not signed
   yet, so Windows shows a SmartScreen warning before running them.
 - Linux: `.deb`, `.rpm` or `.AppImage`.
+
+To reach services without a tool of their own, install Codex or OpenCode
+(`npm install -g opencode-ai`; it needs no account).
 
 AIOrg needs at least one of these installed and signed in on the PC:
 Claude Code (`claude`), Codex (`codex`, or the Codex app or ChatGPT editor

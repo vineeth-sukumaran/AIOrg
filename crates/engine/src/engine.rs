@@ -283,9 +283,9 @@ impl Engine {
             .iter()
             .find(|s| s.id == id)
             .ok_or_else(|| EngineError::Rule(format!("the service {id} is not set up")))?;
-        if tool != ToolId::Codex {
+        if !ToolId::CARRIERS.contains(&tool) {
             return Err(EngineError::Rule(format!(
-                "{} cannot reach {}. In this version only Codex can",
+                "{} cannot reach {}. Codex and OpenCode can",
                 tool.name(),
                 service.name
             )));
@@ -1314,7 +1314,7 @@ mod tests {
 
         let other = f.engine.probe(ToolId::ClaudeCode, model).unwrap();
         assert!(
-            other.message.contains("only Codex can"),
+            other.message.contains("Codex and OpenCode can"),
             "{}",
             other.message
         );
@@ -1348,7 +1348,7 @@ mod tests {
         assert!(problems.contains("starting with https:// or http://"));
         assert!(problems.contains("Enter the variable's name, not the key"));
         assert!(problems.contains("needs at least one model"));
-        assert!(problems.contains("reached through Codex"));
+        assert!(problems.contains("reached through Codex or OpenCode"));
     }
 
     #[test]

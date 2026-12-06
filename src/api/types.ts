@@ -1,7 +1,10 @@
 // The data the engine sends to the window. Field names match the Rust
 // types in crates/engine exactly; keep the two in step.
 
-export type ToolId = "ClaudeCode" | "Codex" | "Antigravity";
+export type ToolId = "ClaudeCode" | "Codex" | "Antigravity" | "OpenCode";
+
+/** The tools that can reach a model service the customer added. */
+export const CARRIERS: ToolId[] = ["Codex", "OpenCode"];
 
 export interface ToolInfo {
   id: ToolId;
@@ -382,4 +385,5 @@ export const TOOL_NAMES: Record<ToolId, string> = {
   ClaudeCode: "Claude Code",
   Codex: "Codex",
   Antigravity: "Antigravity",
+  OpenCode: "OpenCode",
 };

@@ -65,6 +65,19 @@ const tools: ToolInfo[] = [
       "Install the Antigravity command-line tool (agy), run it once and sign in with Google.",
     sign_in_command: null,
   },
+  {
+    id: "OpenCode",
+    name: "OpenCode",
+    vendor: "open source, for the services you add",
+    command: "opencode",
+    installed: false,
+    path: null,
+    found_in: null,
+    version: null,
+    install_hint:
+      "Install OpenCode, for example with: npm install -g opencode-ai. It needs no account.",
+    sign_in_command: null,
+  },
 ];
 
 let setup: SetupState = {
@@ -172,6 +185,7 @@ const sessions: Record<ToolId, number> = {
   ClaudeCode: ready ? 1 : 0,
   Codex: 0,
   Antigravity: 0,
+  OpenCode: 0,
 };
 
 function problems(s: SetupState): string[] {

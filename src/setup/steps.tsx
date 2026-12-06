@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-import { api, TOOL_NAMES } from "../api";
+import { CARRIERS, api, TOOL_NAMES } from "../api";
 import type { Discovery, ToolId, ToolInfo } from "../api";
 import { count, limitText, plural, usageText } from "../format";
 import { RepositoryGuide } from "./RepositoryGuide";
@@ -82,7 +82,15 @@ export function ConnectStep({
         )}
       </section>
 
-      <Services services={state.services} onChange={(services) => change({ services })} />
+      <Services
+        services={state.services}
+        carriers={CARRIERS.filter(
+          (id) =>
+            state.plans.some((p) => p.tool === id && p.enabled) &&
+            (tools ?? []).some((t) => t.id === id && t.installed),
+        )}
+        onChange={(services) => change({ services })}
+      />
 
       <section className="stack">
         <h2>Your product</h2>
@@ -339,8 +347,9 @@ export function OwnerStep({ state, found, change }: StepProps) {
   const owner = state.product_owner;
   const models = owner ? (found[owner.tool]?.result?.models ?? []) : [];
   const picked = models.find((m) => m.id === owner?.model);
-  // Services the customer added are reached through Codex.
-  const offered = owner?.tool === "Codex" ? state.services.filter((s) => s.id) : [];
+  // Services the customer added are reached through Codex or OpenCode.
+  const offered =
+    owner && CARRIERS.includes(owner.tool) ? state.services.filter((s) => s.id) : [];
 
   return (
     <>

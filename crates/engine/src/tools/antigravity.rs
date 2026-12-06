@@ -44,10 +44,7 @@ impl Connector for Antigravity {
         if let Some(service) = &request.service {
             return Err(EngineError::ToolFailed {
                 tool: NAME.to_string(),
-                message: format!(
-                    "it cannot reach {}. In this version only Codex can.",
-                    service.name
-                ),
+                message: format!("it cannot reach {}. Codex and OpenCode can.", service.name),
             });
         }
         let output = process::run(
@@ -62,6 +59,17 @@ impl Connector for Antigravity {
             tool: NAME.to_string(),
             seconds: request.timeout.as_secs(),
         })?;
+
+        // Unattended, Antigravity cannot ask before an action it is not
+        // allowed, refuses it, and then ends the run without an answer.
+        if let Some(refused) = refused_permission(&output.stderr) {
+            return Err(EngineError::ToolFailed {
+                tool: NAME.to_string(),
+                message: format!(
+                    "it wanted to use \"{refused}\", which it may not do in a session nobody watches, and stopped without an answer"
+                ),
+            });
+        }
 
         match parse(&output.stdout) {
             Ok(result) => Ok(result),
@@ -154,6 +162,24 @@ pub(crate) fn parse_usage(stdout: &str) -> Vec<Limit> {
 ///
 /// Without `--mode`, headless runs may change files on their own. `plan`
 /// is the mode that does not, so it is used unless the session may write.
+/// The permission Antigravity names when it refused an action because
+/// nobody could be asked.
+pub(crate) fn refused_permission(stderr: &str) -> Option<&str> {
+    if !stderr.contains("auto-denied") {
+        return None;
+    }
+    let after = stderr.split("required the \"").nth(1)?;
+    after.split('"').next().filter(|name| !name.is_empty())
+}
+
+/// Settings for a session that may write, for this session only: files
+/// inside the working folder may change, and commands run inside
+/// Antigravity's sandbox. Checked on Windows with agy 1.5.25, where allow
+/// rules were not honoured in unattended runs and "auto" mode was not
+/// offered on every account.
+const WRITE_SETTINGS: &str =
+    r#"{"toolPermission":"proceed-in-sandbox","enableTerminalSandbox":true}"#;
+
 pub(crate) fn arguments(request: &SessionRequest) -> Vec<String> {
     let mut args = vec![
         "--input-format".to_string(),
@@ -161,8 +187,18 @@ pub(crate) fn arguments(request: &SessionRequest) -> Vec<String> {
         "--output-format".to_string(),
         "stream-json".to_string(),
         "--mode".to_string(),
-        if request.write_access { "auto" } else { "plan" }.to_string(),
+        if request.write_access {
+            "accept-edits"
+        } else {
+            "plan"
+        }
+        .to_string(),
     ];
+    if request.write_access {
+        args.push("--sandbox".to_string());
+        args.push("--settings".to_string());
+        args.push(WRITE_SETTINGS.to_string());
+    }
     if let Some(model) = &request.model {
         args.push("--model".to_string());
         args.push(model.clone());
@@ -277,6 +313,21 @@ mod tests {
 {"event":"result","result":{"conversation_id":"055a398f-0000-4000-8000-000000000001","status":"SUCCESS","response":"READY\n","duration_seconds":7.16,"num_turns":1,"usage":{"input_tokens":10415,"output_tokens":657,"thinking_tokens":616,"cache_read_tokens":8113,"total_tokens":11072}}}"#;
 
     #[test]
+    fn a_refused_action_is_named() {
+        let stderr = "jetski: no output produced — a tool required the \"write_file\" permission that headless mode cannot prompt for, so it was auto-denied. Add an allow-rule";
+        assert_eq!(refused_permission(stderr), Some("write_file"));
+        assert_eq!(refused_permission("warning: something else"), None);
+    }
+
+    #[test]
+    fn writing_sessions_stay_in_the_sandbox() {
+        let args = arguments(&request(true, None));
+        assert_eq!(args[5], "accept-edits");
+        assert!(args.contains(&"--sandbox".to_string()));
+        assert!(args.last().unwrap().contains("proceed-in-sandbox"));
+    }
+
+    #[test]
     fn read_only_sessions_use_plan_mode() {
         assert_eq!(
             arguments(&request(false, None)),
@@ -294,7 +345,18 @@ mod tests {
     #[test]
     fn write_access_and_model_change_the_arguments() {
         let args = arguments(&request(true, Some("gemini-example")));
-        assert_eq!(args[4..], ["--mode", "auto", "--model", "gemini-example"]);
+        assert_eq!(
+            args[4..],
+            [
+                "--mode",
+                "accept-edits",
+                "--sandbox",
+                "--settings",
+                WRITE_SETTINGS,
+                "--model",
+                "gemini-example"
+            ]
+        );
         assert!(
             !args.iter().any(|a| a == "--dangerously-skip-permissions"),
             "approvals are never switched off"

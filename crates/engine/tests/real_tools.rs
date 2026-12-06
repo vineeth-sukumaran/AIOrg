@@ -81,3 +81,58 @@ fn real_codex_answers() {
 fn real_antigravity_answers() {
     probe(ToolId::Antigravity);
 }
+
+/// Reaches a model service through each tool that can carry one. Set
+/// `AIORG_TEST_SERVICE_URL` to the service's address, `AIORG_TEST_SERVICE_MODEL`
+/// to one of its models, and `AIORG_TEST_SERVICE_KEY` to the name of the
+/// variable that holds its key. `tests/e2e/fake-service.mjs` is a stand-in
+/// service that answers READY and costs nothing.
+#[test]
+#[ignore = "needs a model service, real or the stand-in"]
+fn real_carriers_reach_a_service() {
+    use aiorg_engine::tools::ServiceAccess;
+
+    let url = std::env::var("AIORG_TEST_SERVICE_URL").expect("set AIORG_TEST_SERVICE_URL");
+    let model = std::env::var("AIORG_TEST_SERVICE_MODEL").unwrap_or_else(|_| "test".into());
+    let key_variable = std::env::var("AIORG_TEST_SERVICE_KEY").ok();
+    let only = std::env::var("AIORG_TEST_CARRIER").ok();
+
+    for tool in ToolId::CARRIERS {
+        if only.as_deref().is_some_and(|name| name != tool.name()) {
+            continue;
+        }
+        let info = detect(tool);
+        if !info.installed {
+            println!("{} is not installed here; left out", info.name);
+            continue;
+        }
+        let workdir = tempfile::tempdir().unwrap();
+        let request = SessionRequest {
+            prompt: "Reply with the single word READY and nothing else.".to_string(),
+            role_card: None,
+            workdir: workdir.path().to_path_buf(),
+            model: Some(model.clone()),
+            write_access: false,
+            service: Some(ServiceAccess {
+                id: "aiorgtest".into(),
+                name: "AIOrg test".into(),
+                base_url: url.clone(),
+                key_variable: key_variable.clone(),
+            }),
+            timeout: Duration::from_secs(120),
+        };
+        let result = connector(tool).unwrap().run(&request);
+        println!("{}: {result:#?}", info.name);
+        let result = result.unwrap();
+        assert!(
+            result.text.to_uppercase().contains("READY"),
+            "{}",
+            info.name
+        );
+        assert!(
+            result.usage.output_tokens > 0,
+            "{} reported no usage",
+            info.name
+        );
+    }
+}

@@ -1,7 +1,7 @@
 {
   "name": "aiorg",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "AIOrg desktop app",
   "license": "UNLICENSED",
   "type": "module",
