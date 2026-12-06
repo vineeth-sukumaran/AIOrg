@@ -283,7 +283,38 @@ pub struct SessionRequest {
     pub model: Option<String>,
     /// Whether the tool may change files in `workdir`.
     pub write_access: bool,
+    /// Set when the model belongs to a service the customer added, which
+    /// the tool reaches on their behalf.
+    pub service: Option<ServiceAccess>,
     pub timeout: Duration,
+}
+
+/// How a tool reaches a model service the customer added. It holds the
+/// name of the variable with the key, never the key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceAccess {
+    pub id: String,
+    pub name: String,
+    /// The address of the service's API.
+    pub base_url: String,
+    /// The environment variable the tool reads the key from. None for a
+    /// service that needs no key, such as a model server on this PC.
+    pub key_variable: Option<String>,
+}
+
+/// The name under which a service's model is kept wherever a model name
+/// is kept: the service's id, two colons, the model's own name.
+pub fn via(service: &str, model: &str) -> String {
+    format!("{service}::{model}")
+}
+
+/// Splits a kept model name into the service's id, if it names one, and
+/// the model's own name.
+pub fn split_via(model: &str) -> (Option<&str>, &str) {
+    match model.split_once("::") {
+        Some((service, name)) if !service.is_empty() && !name.is_empty() => (Some(service), name),
+        _ => (None, model),
+    }
 }
 
 impl SessionRequest {
@@ -517,6 +548,7 @@ mod tests {
             workdir: PathBuf::from("."),
             model: None,
             write_access: false,
+            service: None,
             timeout: Duration::from_secs(1),
         };
         assert_eq!(request.prompt_with_role_card(), "hello");

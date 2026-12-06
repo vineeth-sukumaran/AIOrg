@@ -41,6 +41,15 @@ impl Connector for Antigravity {
     }
 
     fn run(&self, request: &SessionRequest) -> Result<SessionResult> {
+        if let Some(service) = &request.service {
+            return Err(EngineError::ToolFailed {
+                tool: NAME.to_string(),
+                message: format!(
+                    "it cannot reach {}. In this version only Codex can.",
+                    service.name
+                ),
+            });
+        }
         let output = process::run(
             &self.program,
             &arguments(request),
@@ -256,6 +265,7 @@ mod tests {
             workdir: PathBuf::from("."),
             model: model.map(str::to_string),
             write_access,
+            service: None,
             timeout: Duration::from_secs(5),
         }
     }

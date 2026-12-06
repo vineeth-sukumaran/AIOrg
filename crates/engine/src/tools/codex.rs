@@ -220,6 +220,23 @@ pub(crate) fn arguments(request: &SessionRequest) -> Vec<String> {
         args.push("--model".to_string());
         args.push(model.clone());
     }
+    if let Some(service) = &request.service {
+        // The service is described for this one session only. The
+        // customer's own Codex settings are not touched, and the key is
+        // read by Codex from the variable named here.
+        let quoted = |text: &str| serde_json::Value::from(text).to_string();
+        let mut set = |key: &str, value: String| {
+            args.push("-c".to_string());
+            args.push(format!("{key}={value}"));
+        };
+        let table = format!("model_providers.{}", service.id);
+        set("model_provider", quoted(&service.id));
+        set(&format!("{table}.name"), quoted(&service.name));
+        set(&format!("{table}.base_url"), quoted(&service.base_url));
+        if let Some(variable) = &service.key_variable {
+            set(&format!("{table}.env_key"), quoted(variable));
+        }
+    }
     if request.write_access {
         args.push("--sandbox".to_string());
         args.push("workspace-write".to_string());
@@ -347,6 +364,7 @@ mod tests {
             workdir: PathBuf::from("/work"),
             model: model.map(str::to_string),
             write_access,
+            service: None,
             timeout: Duration::from_secs(5),
         }
     }
@@ -357,6 +375,36 @@ mod tests {
 {"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"First draft."}}
 {"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"READY"}}
 {"type":"turn.completed","usage":{"input_tokens":24763,"cached_input_tokens":24448,"output_tokens":122,"reasoning_output_tokens":64}}"#;
+
+    #[test]
+    fn a_service_is_described_for_the_one_session() {
+        let mut request = request(false, Some("maker/big"));
+        request.service = Some(crate::tools::ServiceAccess {
+            id: "router".into(),
+            name: "Open \"Router\"".into(),
+            base_url: "https://router.example/api/v1".into(),
+            key_variable: Some("ROUTER_KEY".into()),
+        });
+        let args = arguments(&request);
+        let settings: Vec<&str> = args
+            .iter()
+            .zip(args.iter().skip(1))
+            .filter(|(flag, _)| *flag == "-c")
+            .map(|(_, value)| value.as_str())
+            .collect();
+        assert_eq!(
+            settings,
+            [
+                "model_provider=\"router\"",
+                "model_providers.router.name=\"Open \\\"Router\\\"\"",
+                "model_providers.router.base_url=\"https://router.example/api/v1\"",
+                "model_providers.router.env_key=\"ROUTER_KEY\"",
+            ]
+        );
+        // A model server on the PC needs no key.
+        request.service.as_mut().unwrap().key_variable = None;
+        assert!(!arguments(&request).join(" ").contains("env_key"));
+    }
 
     #[test]
     fn read_only_sessions_keep_the_default_sandbox() {

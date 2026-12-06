@@ -257,6 +257,50 @@ impl Engine {
         Ok(SetupView { state, problems })
     }
 
+    /// Whether the variable that holds a service's key is set for this
+    /// app. Only that it exists is looked at; its value is not read.
+    pub fn key_variable_set(&self, variable: &str) -> bool {
+        std::env::var_os(variable.trim()).is_some()
+    }
+
+    /// Turns a chosen model into what the tool is given: the model's own
+    /// name and, for a model of a service the customer added, how the tool
+    /// reaches that service.
+    fn reach(
+        &self,
+        tool: ToolId,
+        model: Option<String>,
+    ) -> Result<(Option<String>, Option<tools::ServiceAccess>)> {
+        let Some(chosen) = model else {
+            return Ok((None, None));
+        };
+        let (Some(id), named) = tools::split_via(&chosen) else {
+            return Ok((Some(chosen), None));
+        };
+        let state: SetupState = self.store.load(SETUP)?;
+        let service = state
+            .services
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or_else(|| EngineError::Rule(format!("the service {id} is not set up")))?;
+        if tool != ToolId::Codex {
+            return Err(EngineError::Rule(format!(
+                "{} cannot reach {}. In this version only Codex can",
+                tool.name(),
+                service.name
+            )));
+        }
+        if let Some(variable) = &service.key_variable
+            && !self.key_variable_set(variable)
+        {
+            return Err(EngineError::Rule(format!(
+                "the variable {variable}, which holds the key for {}, is not set for AIOrg. Set it, then close AIOrg and open it again",
+                service.name
+            )));
+        }
+        Ok((Some(named.to_string()), Some(service.access())))
+    }
+
     fn passed_entrance_test(&self, tool: ToolId, model: Option<&str>) -> Result<bool> {
         let results: Vec<TestResult> = self.store.load(INTERVIEWS)?;
         Ok(results
@@ -278,12 +322,14 @@ impl Engine {
             .filter(|m| !m.is_empty());
         let workdir = self.store.dir().join("probe");
         std::fs::create_dir_all(&workdir)?;
+        let (named, service) = self.reach(tool, model.clone())?;
         let request = SessionRequest {
             prompt: interview::ENTRANCE_TEST.to_string(),
             role_card: None,
             workdir,
-            model: model.clone(),
+            model: named,
             write_access: false,
+            service,
             timeout: TEST_TIMEOUT,
         };
 
@@ -420,16 +466,20 @@ impl Engine {
     pub fn probe(&self, tool: ToolId, model: Option<String>) -> Result<ProbeResult> {
         let workdir = self.store.dir().join("probe");
         std::fs::create_dir_all(&workdir)?;
-        let request = SessionRequest {
-            prompt: PROBE_PROMPT.to_string(),
-            role_card: None,
-            workdir,
-            model: model.filter(|m| !m.trim().is_empty()),
-            write_access: false,
-            timeout: PROBE_TIMEOUT,
-        };
-
-        let outcome = (self.connectors)(tool).and_then(|c| c.run(&request));
+        let outcome = self
+            .reach(tool, model.filter(|m| !m.trim().is_empty()))
+            .and_then(|(named, service)| {
+                let request = SessionRequest {
+                    prompt: PROBE_PROMPT.to_string(),
+                    role_card: None,
+                    workdir,
+                    model: named,
+                    write_access: false,
+                    service,
+                    timeout: PROBE_TIMEOUT,
+                };
+                (self.connectors)(tool)?.run(&request)
+            });
         match outcome {
             Ok(result) => {
                 self.record_usage(tool, None, result.usage, result.cost_usd)?;
@@ -444,7 +494,8 @@ impl Engine {
             // Problems with the tool are a result the customer should see,
             // not a failure of the app.
             Err(
-                e @ (EngineError::ToolMissing { .. }
+                e @ (EngineError::Rule(_)
+                | EngineError::ToolMissing { .. }
                 | EngineError::Timeout { .. }
                 | EngineError::ToolFailed { .. }
                 | EngineError::BadOutput { .. }),
@@ -547,12 +598,14 @@ impl Engine {
             Some(dir) if std::path::Path::new(dir).is_dir() => PathBuf::from(dir),
             _ => self.store.dir().to_path_buf(),
         };
+        let (named, service) = self.reach(tool, seat.model.clone())?;
         let request = SessionRequest {
             prompt,
             role_card: rolecards::starter(Role::ProductOwner).map(str::to_string),
             workdir,
-            model: seat.model.clone(),
+            model: named,
             write_access: false,
+            service,
             timeout,
         };
 
@@ -1195,6 +1248,103 @@ mod tests {
         assert!(!f.seen.lock().unwrap()[1].write_access);
         f.engine.finish_setup().unwrap();
         assert_eq!(f.engine.entrance_results().unwrap().len(), 2);
+    }
+
+    fn with_service(f: &Fixture, key_variable: Option<&str>) {
+        let mut state = f.engine.setup().unwrap().state;
+        for plan in &mut state.plans {
+            plan.enabled = plan.tool == ToolId::Codex;
+        }
+        state.services.push(crate::setup::Service {
+            id: String::new(),
+            name: "Open Router".into(),
+            base_url: "https://router.example/api/v1/".into(),
+            key_variable: key_variable.map(str::to_string),
+            models: vec![" maker/big ".into(), "maker/big".into()],
+            billing: crate::cost::Billing::PayPerUse,
+            price: None,
+        });
+        f.engine.save_setup(state).unwrap();
+    }
+
+    #[test]
+    fn a_service_is_reached_through_codex_by_the_name_of_its_key_variable() {
+        let f = fixture(None);
+        // PATH is set wherever tests run; it stands in for a key variable.
+        with_service(&f, Some("PATH"));
+        let service = f.engine.setup().unwrap().state.services[0].clone();
+        assert_eq!(service.id, "open_router");
+        assert_eq!(service.base_url, "https://router.example/api/v1");
+        assert_eq!(service.models, ["maker/big"]);
+
+        let probe = f
+            .engine
+            .probe(ToolId::Codex, Some("open_router::maker/big".into()))
+            .unwrap();
+        assert!(probe.answered, "{}", probe.message);
+        let seen = f.seen.lock().unwrap();
+        assert_eq!(seen[0].model.as_deref(), Some("maker/big"));
+        let access = seen[0].service.clone().unwrap();
+        assert_eq!(access.id, "open_router");
+        assert_eq!(access.key_variable.as_deref(), Some("PATH"));
+        // What is handed to the tool names the variable and holds no value.
+        let handed = crate::tools::codex::arguments(&seen[0]).join(" ");
+        assert!(handed.contains("model_providers.open_router.env_key=\"PATH\""));
+        assert!(!handed.contains(&std::env::var("PATH").unwrap()));
+    }
+
+    #[test]
+    fn a_service_cannot_be_used_without_its_key_variable_or_through_another_tool() {
+        let f = fixture(None);
+        with_service(&f, Some("AIORG_NO_SUCH_VARIABLE"));
+        let model = Some("open_router::maker/big".to_string());
+
+        let probe = f.engine.probe(ToolId::Codex, model.clone()).unwrap();
+        assert!(!probe.answered);
+        assert!(
+            probe.message.contains("AIORG_NO_SUCH_VARIABLE"),
+            "{}",
+            probe.message
+        );
+        assert!(probe.message.contains("is not set for AIOrg"));
+
+        let other = f.engine.probe(ToolId::ClaudeCode, model).unwrap();
+        assert!(
+            other.message.contains("only Codex can"),
+            "{}",
+            other.message
+        );
+        let unknown = f
+            .engine
+            .probe(ToolId::Codex, Some("nowhere::m".into()))
+            .unwrap();
+        assert!(
+            unknown
+                .message
+                .contains("the service nowhere is not set up")
+        );
+        assert!(f.seen.lock().unwrap().is_empty(), "no session was started");
+    }
+
+    #[test]
+    fn a_service_must_be_described_properly() {
+        let f = fixture(None);
+        let mut state = f.engine.setup().unwrap().state;
+        state.services.push(crate::setup::Service {
+            id: "openai".into(),
+            name: "My gateway".into(),
+            base_url: "gateway.example".into(),
+            key_variable: Some("sk-secret-123".into()),
+            models: vec![],
+            billing: crate::cost::Billing::PayPerUse,
+            price: None,
+        });
+        let problems = f.engine.save_setup(state).unwrap().problems.join(" | ");
+        assert!(problems.contains("needs another short name"), "{problems}");
+        assert!(problems.contains("starting with https:// or http://"));
+        assert!(problems.contains("Enter the variable's name, not the key"));
+        assert!(problems.contains("needs at least one model"));
+        assert!(problems.contains("reached through Codex"));
     }
 
     #[test]

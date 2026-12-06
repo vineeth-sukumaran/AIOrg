@@ -25,6 +25,7 @@ fn probe(tool: ToolId) {
         workdir: workdir.path().to_path_buf(),
         model: None,
         write_access: false,
+        service: None,
         timeout: Duration::from_secs(180),
     };
     let result = connector(tool).unwrap().run(&request).unwrap();

@@ -38,6 +38,15 @@ impl Connector for ClaudeCode {
     }
 
     fn run(&self, request: &SessionRequest) -> Result<SessionResult> {
+        if let Some(service) = &request.service {
+            return Err(EngineError::ToolFailed {
+                tool: NAME.to_string(),
+                message: format!(
+                    "it cannot reach {}. In this version only Codex can.",
+                    service.name
+                ),
+            });
+        }
         // The role card goes in a file so no long text is passed as an
         // argument, which avoids quoting problems on Windows.
         let card_file = match &request.role_card {
@@ -222,6 +231,7 @@ mod tests {
             workdir: PathBuf::from("."),
             model: model.map(str::to_string),
             write_access,
+            service: None,
             timeout: Duration::from_secs(5),
         }
     }

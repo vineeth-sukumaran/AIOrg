@@ -6,8 +6,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::cost::{Billing, Price};
 use crate::github;
-use crate::tools::ToolId;
+use crate::tools::{ServiceAccess, ToolId};
 
 /// One AI subscription, reached through its vendor's tool. The plan's
 /// name, models and limits are not kept here: the tool reports them
@@ -41,9 +42,123 @@ pub struct ProductOwnerChoice {
     pub model: Option<String>,
 }
 
+/// A model service the customer added that has no tool of its own: one
+/// billed per use, a gateway, or a model server on their PC. A tool the
+/// customer already has reaches it for them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Service {
+    /// Short name used in settings: lower-case letters, digits and `_`.
+    pub id: String,
+    /// The name the customer sees.
+    pub name: String,
+    /// The address of the service's API.
+    pub base_url: String,
+    /// The environment variable that holds the key. The app keeps this
+    /// name, never the key.
+    pub key_variable: Option<String>,
+    /// The models to use, by the names the service gives them.
+    pub models: Vec<String>,
+    pub billing: Billing,
+    /// What the service charges, when the customer entered it.
+    pub price: Option<Price>,
+}
+
+/// Names Codex keeps for its own providers.
+const RESERVED_SERVICE_IDS: [&str; 3] = ["openai", "ollama", "lmstudio"];
+
+fn is_identifier(text: &str, lower_only: bool) -> bool {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && (!lower_only || !text.chars().any(|c| c.is_ascii_uppercase()))
+}
+
+impl Service {
+    pub fn access(&self) -> ServiceAccess {
+        ServiceAccess {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            base_url: self.base_url.clone(),
+            key_variable: self.key_variable.clone(),
+        }
+    }
+
+    /// Tidies what the customer typed, and makes the id from the name when
+    /// none was given.
+    fn normalise(&mut self) {
+        self.name = self.name.trim().to_string();
+        self.base_url = self.base_url.trim().trim_end_matches('/').to_string();
+        self.key_variable = self
+            .key_variable
+            .take()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+        if self.id.trim().is_empty() {
+            let slug: String = self
+                .name
+                .to_lowercase()
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                .collect();
+            self.id = slug.trim_matches('_').to_string();
+            if self.id.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                self.id.insert(0, 's');
+            }
+        } else {
+            self.id = self.id.trim().to_string();
+        }
+        let mut seen = Vec::new();
+        for model in std::mem::take(&mut self.models) {
+            let model = model.trim().to_string();
+            if !model.is_empty() && !seen.contains(&model) {
+                seen.push(model);
+            }
+        }
+        self.models = seen;
+    }
+
+    fn problems(&self) -> Vec<String> {
+        let name = if self.name.is_empty() {
+            "A service"
+        } else {
+            &self.name
+        };
+        let mut problems = Vec::new();
+        if self.name.is_empty() {
+            problems.push("Give every service a name.".to_string());
+        }
+        if !is_identifier(&self.id, true) || RESERVED_SERVICE_IDS.contains(&self.id.as_str()) {
+            problems.push(format!(
+                "{name} needs another short name: lower-case letters, digits and _, and not openai, ollama or lmstudio."
+            ));
+        }
+        if !(self.base_url.starts_with("https://") || self.base_url.starts_with("http://")) {
+            problems.push(format!(
+                "{name} needs the address of its API, starting with https:// or http://."
+            ));
+        }
+        if let Some(variable) = &self.key_variable
+            && !is_identifier(variable, false)
+        {
+            problems.push(format!(
+                "{name}: the variable for the key may hold letters, digits and _ only. Enter the variable's name, not the key."
+            ));
+        }
+        if self.models.is_empty() {
+            problems.push(format!("{name} needs at least one model."));
+        }
+        problems
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SetupState {
     pub plans: Vec<PlanSetup>,
+    /// Model services the customer added, reached through a tool.
+    #[serde(default)]
+    pub services: Vec<Service>,
     /// The GitHub repository that holds the product's baseline.
     pub repository: Option<String>,
     /// The one folder on this PC where agents may work.
@@ -57,6 +172,7 @@ impl Default for SetupState {
     fn default() -> Self {
         SetupState {
             plans: ToolId::ALL.into_iter().map(PlanSetup::new).collect(),
+            services: Vec::new(),
             repository: None,
             workspace: None,
             product_owner: None,
@@ -82,6 +198,9 @@ impl SetupState {
                 self.plans.push(PlanSetup::new(tool));
             }
         }
+        for service in &mut self.services {
+            service.normalise();
+        }
     }
 
     /// Everything that still stops setup from finishing, in plain words.
@@ -100,6 +219,22 @@ impl SetupState {
                     plan.tool.name()
                 ));
             }
+        }
+
+        for (i, service) in self.services.iter().enumerate() {
+            problems.extend(service.problems());
+            if self.services[..i].iter().any(|s| s.id == service.id) {
+                problems.push(format!(
+                    "Two services have the short name {}. Give one of them another.",
+                    service.id
+                ));
+            }
+        }
+        if !self.services.is_empty() && !self.plan(ToolId::Codex).is_some_and(|p| p.enabled) {
+            problems.push(
+                "The services you added are reached through Codex. Choose Codex among the subscriptions as well."
+                    .to_string(),
+            );
         }
 
         match self.repository.as_deref().map(str::trim) {
