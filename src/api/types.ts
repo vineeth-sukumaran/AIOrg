@@ -186,6 +186,35 @@ export interface TestResult {
   problem: string | null;
 }
 
+/** One model in the search for the strongest. */
+export interface Contender {
+  tool: ToolId;
+  model: string;
+  name: string;
+  /** Why the searching model chose it, in its words. */
+  why: string;
+  /** The page the searching model read. */
+  source: string | null;
+  passed_test: boolean;
+  /** Guide points met in the blind comparison. */
+  points: number | null;
+  note: string | null;
+  seconds: number | null;
+  usage: Usage | null;
+  problem: string | null;
+}
+
+/** The result of one search and blind comparison. */
+export interface Comparison {
+  at: number;
+  searched_by: string;
+  task: string | null;
+  guide: string[];
+  contenders: Contender[];
+  /** Position of the proposed model among the contenders. */
+  proposed: number | null;
+}
+
 export interface ProbeResult {
   tool: ToolId;
   answered: boolean;
@@ -383,6 +412,12 @@ export interface Api {
   /** Gives a model the entrance test. This runs one session of the tool. */
   entranceTest(tool: ToolId, model: string | null): Promise<TestResult>;
   entranceResults(): Promise<TestResult[]>;
+  /**
+   * Searches for each maker's strongest model and compares them blind.
+   * This runs several sessions and can take many minutes.
+   */
+  findStrongest(tool: ToolId, model: string | null): Promise<Comparison>;
+  strongest(): Promise<Comparison | null>;
   /** Opens a window that runs the tool's own sign-in. */
   openSignIn(tool: ToolId): Promise<SignIn>;
   /** Asks a tool about itself. Uses none of the customer's plan. */

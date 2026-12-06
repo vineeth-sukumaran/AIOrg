@@ -11,6 +11,7 @@ import type {
   Discovery,
   Event,
   Plan,
+  Comparison,
   ProcessView,
   TestResult,
   SeatView,
@@ -229,6 +230,9 @@ const V: Array<[string, string, ProcessView["side"], ProcessView["scope"], strin
   ["system-test", "System test", "Right", "Feature", "Feature tester", null],
 ];
 
+/** The last search for the strongest model in this preview. */
+let compared: Comparison | null = null;
+
 /** Entrance tests taken in this preview. */
 let tested: TestResult[] = [];
 
@@ -428,6 +432,27 @@ export const preview: Api = {
     return structuredClone(result);
   },
   entranceResults: async () => structuredClone(tested),
+  findStrongest: async (tool, model) => {
+    await wait(2500);
+    const usage = { input_tokens: 9000, output_tokens: 700, cached_input_tokens: 4000 };
+    compared = {
+      at: now(),
+      searched_by: model ? `${tool}, ${model}` : tool,
+      task: "A sample task. In the desktop app the searching model writes a new one each time.",
+      guide: ["Names the goal", "Gives checkable examples", "Orders the work", "Names a risk", "Stays in scope"],
+      contenders: [
+        { tool: "ClaudeCode", model: "sample-large", name: "Sample Large", why: "Listed as the maker's most capable model.", source: "https://example.com/models", passed_test: true, points: 4, note: "Clear, misses one risk.", seconds: 41, usage, problem: null },
+        { tool: "Codex", model: "standin-deep", name: "Standin Deep", why: "The maker's flagship.", source: "https://example.com/flagship", passed_test: true, points: 5, note: "Meets every point.", seconds: 58, usage, problem: null },
+      ],
+      proposed: 1,
+    };
+    for (const c of compared.contenders) {
+      tested = tested.filter((r) => !(r.tool === c.tool && r.model === c.model));
+      tested.push({ tool: c.tool, model: c.model, answered_by: c.model, at: now(), passed: true, checks: [], seconds: 2, usage, problem: null });
+    }
+    return structuredClone(compared);
+  },
+  strongest: async () => structuredClone(compared),
   keyState: async () => ({ in_app: true, saved: true }),
   openKeyEntry: async () => ({ steps: "A window opens. Paste the key there and press Enter." }),
   openInstall: async (tool) => ({

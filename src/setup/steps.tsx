@@ -6,6 +6,7 @@ import { count, limitText, plural, usageText } from "../format";
 import { RepositoryGuide } from "./RepositoryGuide";
 import { SignInGuide } from "./SignInGuide";
 import { EntranceTest } from "./EntranceTest";
+import { Strongest } from "./Strongest";
 import { Services } from "./Services";
 import type { Found, StepProps } from "./SetupFlow";
 
@@ -500,6 +501,13 @@ export function OwnerStep({ state, found, change }: StepProps) {
 
       {owner && (
         <EntranceTest key={`${owner.tool}/${owner.model ?? ""}`} tool={owner.tool} model={owner.model} />
+      )}
+      {owner && (
+        <Strongest
+          tool={owner.tool}
+          model={owner.model}
+          onChoose={(tool, model) => change({ product_owner: { tool, model } })}
+        />
       )}
     </>
   );

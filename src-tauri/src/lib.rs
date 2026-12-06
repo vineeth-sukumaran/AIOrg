@@ -102,6 +102,24 @@ async fn entrance_test(
 }
 
 #[tauri::command]
+async fn find_strongest(
+    engine: State<'_, Shared>,
+    tool: ToolId,
+    model: Option<String>,
+) -> CommandResult<aiorg_engine::frontier::Comparison> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.find_strongest(tool, model)).await
+}
+
+#[tauri::command]
+async fn strongest(
+    engine: State<'_, Shared>,
+) -> CommandResult<Option<aiorg_engine::frontier::Comparison>> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.strongest()).await
+}
+
+#[tauri::command]
 async fn entrance_results(
     engine: State<'_, Shared>,
 ) -> CommandResult<Vec<aiorg_engine::interview::TestResult>> {
@@ -248,6 +266,8 @@ pub fn run() {
             open_install,
             entrance_test,
             entrance_results,
+            find_strongest,
+            strongest,
             open_sign_in,
             discover_tool,
             discoveries,

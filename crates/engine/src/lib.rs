@@ -12,6 +12,7 @@ pub mod chat;
 pub mod cost;
 pub mod engine;
 pub mod error;
+pub mod frontier;
 pub mod github;
 pub mod ids;
 pub mod interview;

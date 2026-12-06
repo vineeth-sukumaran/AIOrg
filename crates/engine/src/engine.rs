@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::budget::UsageLedger;
 use crate::chat::{Chat, ChatTurn};
 use crate::error::{EngineError, Result};
+use crate::frontier::{self, Comparison, Offered};
 use crate::github::{self, GitInfo, NewRepositoryLink, RepositoryCheck};
 use crate::interview::{self, TestResult};
 use crate::lifecycle::{Process, Scope, Side};
@@ -37,6 +38,8 @@ const ACTIVITY_KEPT: usize = 200;
 const CHAT_CONTEXT_TURNS: usize = 30;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(180);
 const INTERVIEWS: &str = "interviews";
+const FRONTIER: &str = "frontier";
+const SEARCH_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const TEST_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const CHAT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const PLAN_TIMEOUT: Duration = Duration::from_secs(20 * 60);
@@ -315,6 +318,216 @@ impl Engine {
             )));
         }
         Ok((Some(named.to_string()), Some(service.access())))
+    }
+
+    /// One read-only session of a tool and model outside any seat, for
+    /// tests and comparisons. What it used is recorded.
+    fn ask(
+        &self,
+        tool: ToolId,
+        model: Option<String>,
+        prompt: String,
+        timeout: Duration,
+    ) -> Result<crate::tools::SessionResult> {
+        let workdir = self.store.dir().join("probe");
+        std::fs::create_dir_all(&workdir)?;
+        let (named, service) = self.reach(tool, model)?;
+        let request = SessionRequest {
+            prompt,
+            role_card: None,
+            workdir,
+            model: named,
+            write_access: false,
+            service,
+            timeout,
+        };
+        let result = (self.connectors)(tool)?.run(&request)?;
+        self.record_usage(tool, None, result.usage, result.cost_usd)?;
+        Ok(result)
+    }
+
+    /// The models each chosen tool offers: what it reported, and the
+    /// models of the services it can reach.
+    fn offered(&self) -> Result<Vec<Offered>> {
+        let mut state: SetupState = self.store.load(SETUP)?;
+        state.normalise();
+        let reported: Vec<Discovery> = self.store.load(DISCOVERY)?;
+        let mut offered = Vec::new();
+        let mut services_listed = false;
+        for plan in state.enabled_plans() {
+            let mut models: Vec<(String, String)> = reported
+                .iter()
+                .filter(|d| d.tool == plan.tool)
+                .flat_map(|d| d.models.iter().map(|m| (m.id.clone(), m.name.clone())))
+                .collect();
+            // A service is listed once, under the first tool that reaches it.
+            if ToolId::CARRIERS.contains(&plan.tool) && !services_listed {
+                services_listed = true;
+                for service in &state.services {
+                    for model in &service.models {
+                        models.push((
+                            tools::via(&service.id, model),
+                            format!("{model} from {}", service.name),
+                        ));
+                    }
+                }
+            }
+            if !models.is_empty() {
+                offered.push(Offered {
+                    tool: plan.tool,
+                    models,
+                });
+            }
+        }
+        Ok(offered)
+    }
+
+    /// The last search and comparison, if there was one.
+    pub fn strongest(&self) -> Result<Option<Comparison>> {
+        self.store.load(FRONTIER)
+    }
+
+    /// Finds the strongest model the customer has. The given model, which
+    /// must have passed the entrance test, searches the web for each
+    /// maker's strongest model among those the tools offer. Each one found
+    /// takes the entrance test. If more than one passes, they answer one
+    /// task and the answers are marked with the names hidden.
+    pub fn find_strongest(&self, tool: ToolId, model: Option<String>) -> Result<Comparison> {
+        let model = model
+            .map(|m| m.trim().to_string())
+            .filter(|m| !m.is_empty());
+        if !self.passed_entrance_test(tool, model.as_deref())? {
+            return Err(EngineError::Rule(
+                "the model that searches must pass the entrance test first".into(),
+            ));
+        }
+        let offered = self.offered()?;
+        if offered.is_empty() {
+            return Err(EngineError::Rule(
+                "no tool has reported its models yet. Let the tools report on the second step first"
+                    .into(),
+            ));
+        }
+        let searched_by = match &model {
+            Some(model) => format!("{}, {model}", tool.name()),
+            None => tool.name().to_string(),
+        };
+
+        let found = self.ask(
+            tool,
+            model.clone(),
+            frontier::search_request(&offered),
+            SEARCH_TIMEOUT,
+        )?;
+        let mut contenders = frontier::read_search(&found.text, &offered)?;
+
+        // Every contender takes the entrance test, unless it has passed.
+        for contender in &mut contenders {
+            contender.passed_test = if self
+                .passed_entrance_test(contender.tool, Some(&contender.model))?
+            {
+                true
+            } else {
+                let result = self.entrance_test(contender.tool, Some(contender.model.clone()))?;
+                if let Some(problem) = result.problem {
+                    contender.problem = Some(problem);
+                }
+                result.passed
+            };
+        }
+
+        let mut comparison = Comparison {
+            at: crate::ids::now(),
+            searched_by,
+            task: None,
+            guide: Vec::new(),
+            contenders,
+            proposed: None,
+        };
+        let in_the_running: Vec<usize> = comparison
+            .contenders
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.passed_test)
+            .map(|(i, _)| i)
+            .collect();
+
+        if in_the_running.len() > 1 {
+            let written = self.ask(
+                tool,
+                model.clone(),
+                frontier::TASK_REQUEST.to_string(),
+                SEARCH_TIMEOUT,
+            )?;
+            let task = frontier::read_task(&written.text)?;
+
+            let mut answers: Vec<(usize, String)> = Vec::new();
+            for &i in &in_the_running {
+                let contender = &mut comparison.contenders[i];
+                let started = std::time::Instant::now();
+                match self.ask(
+                    contender.tool,
+                    Some(contender.model.clone()),
+                    frontier::answer_request(&task),
+                    SEARCH_TIMEOUT,
+                ) {
+                    Ok(result) => {
+                        contender.seconds = Some(started.elapsed().as_secs_f64());
+                        contender.usage = Some(result.usage);
+                        answers.push((i, result.text));
+                    }
+                    Err(
+                        e @ (EngineError::Rule(_)
+                        | EngineError::ToolMissing { .. }
+                        | EngineError::Timeout { .. }
+                        | EngineError::ToolFailed { .. }
+                        | EngineError::BadOutput { .. }),
+                    ) => contender.problem = Some(e.to_string()),
+                    Err(e) => return Err(e),
+                }
+            }
+
+            if answers.len() > 1 {
+                // The marker sees the answers mixed, under letters.
+                let order = frontier::shown_order(answers.len(), comparison.at);
+                let shown: Vec<String> = order.iter().map(|&n| answers[n].1.clone()).collect();
+                let marked = self.ask(
+                    tool,
+                    model,
+                    frontier::judge_request(&task, &shown),
+                    SEARCH_TIMEOUT,
+                )?;
+                let marks = frontier::read_marks(&marked.text, shown.len(), task.guide.len())?;
+                for (position, mark) in marks.into_iter().enumerate() {
+                    let contender = &mut comparison.contenders[answers[order[position]].0];
+                    match mark {
+                        Some((points, note)) => {
+                            contender.points = Some(points);
+                            contender.note = Some(note).filter(|n| !n.is_empty());
+                        }
+                        None => contender.problem = Some("the marker left this answer out".into()),
+                    }
+                }
+            }
+            comparison.task = Some(task.task);
+            comparison.guide = task.guide;
+        }
+        comparison.proposed = frontier::propose(&comparison.contenders);
+
+        let _guard = self.lock();
+        self.store.save(FRONTIER, &Some(comparison.clone()))?;
+        if let Some(i) = comparison.proposed {
+            let best = &comparison.contenders[i];
+            self.note(
+                None,
+                format!(
+                    "The search for the strongest model proposed {} through {}",
+                    best.name,
+                    best.tool.name()
+                ),
+            )?;
+        }
+        Ok(comparison)
     }
 
     fn passed_entrance_test(&self, tool: ToolId, model: Option<&str>) -> Result<bool> {
@@ -1071,6 +1284,15 @@ mod tests {
             Discovery {
                 signed_in: Some(self.fail_with.is_none()),
                 plan: Some("fake plan".into()),
+                models: ["big", "small"]
+                    .into_iter()
+                    .map(|id| crate::tools::ModelInfo {
+                        id: id.to_string(),
+                        name: format!("{} {id}", self.tool.name()),
+                        description: None,
+                        is_default: id == "small",
+                    })
+                    .collect(),
                 limits: vec![crate::tools::Limit {
                     name: "Weekly".into(),
                     remaining_percent: Some(92.0),
@@ -1091,6 +1313,38 @@ mod tests {
             Ok(SessionResult {
                 text: if request.prompt.contains("This is a short test") {
                     interview::GOOD_ANSWER.to_string()
+                } else if request.prompt.starts_with("Use web search.") {
+                    // One real choice per tool, and one that is made up.
+                    r#"{"choices": [
+                        {"tool": "Claude Code", "model": "big", "why": "Newest.", "source": "https://one.example/models"},
+                        {"tool": "Codex", "model": "big", "why": "Most capable.", "source": "https://two.example/models"},
+                        {"tool": "Codex", "model": "huge", "why": "Made up.", "source": ""}]}"#
+                        .to_string()
+                } else if request.prompt.starts_with("Write one task to compare") {
+                    r#"{"task": "Plan a release.", "guide": ["1", "2", "3", "4", "5", "6", "7", "8"]}"#
+                        .to_string()
+                } else if request.prompt.starts_with("Mark the answers below") {
+                    // Marks an answer "answer N" with N points, whatever
+                    // letter it stands under.
+                    let marks: Vec<String> = request
+                        .prompt
+                        .split("\nAnswer ")
+                        .skip(1)
+                        .filter(|part| part.as_bytes().get(1) == Some(&b':'))
+                        .map(|part| {
+                            let (letter, text) = part.split_once(":\n").unwrap();
+                            let points: usize =
+                                text.trim().trim_start_matches("answer ").parse().unwrap();
+                            let met: Vec<&str> = (0..8)
+                                .map(|i| if i < points { "true" } else { "false" })
+                                .collect();
+                            format!(
+                                r#"{{"answer": "{letter}", "met": [{}], "note": "{points} met."}}"#,
+                                met.join(",")
+                            )
+                        })
+                        .collect();
+                    format!(r#"{{"marks": [{}]}}"#, marks.join(","))
                 } else if request.prompt.contains("Write the plan for this product") {
                     PLAN_ANSWER.to_string()
                 } else {
@@ -1365,6 +1619,65 @@ mod tests {
         assert!(problems.contains("Enter the variable's name, not the key"));
         assert!(problems.contains("needs at least one model"));
         assert!(problems.contains("reached through Codex or OpenCode"));
+    }
+
+    #[test]
+    fn the_strongest_model_is_searched_for_and_compared_blind() {
+        let f = fixture(None);
+        complete_setup(&f);
+        // A second subscription, and both tools have reported their models.
+        let mut state = f.engine.setup().unwrap().state;
+        for plan in &mut state.plans {
+            plan.enabled = matches!(plan.tool, ToolId::ClaudeCode | ToolId::Codex);
+        }
+        f.engine.save_setup(state).unwrap();
+        f.engine.discover(ToolId::ClaudeCode).unwrap();
+        f.engine.discover(ToolId::Codex).unwrap();
+
+        // A model that has not passed the entrance test may not search.
+        let refused = f.engine.find_strongest(ToolId::Codex, Some("small".into()));
+        assert!(
+            refused
+                .unwrap_err()
+                .to_string()
+                .contains("entrance test first")
+        );
+
+        let found = f
+            .engine
+            .find_strongest(ToolId::ClaudeCode, Some("frontier".into()))
+            .unwrap();
+        // The made-up model is gone; each real one took the entrance test.
+        let names: Vec<&str> = found.contenders.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Claude Code big", "Codex big"]);
+        assert!(found.contenders.iter().all(|c| c.passed_test));
+        assert_eq!(found.task.as_deref(), Some("Plan a release."));
+
+        // Sessions: search, two entrance tests, the task, two answers
+        // ("answer 5" and "answer 6"), the marking. The later answer has
+        // more points, whatever letter it was shown under.
+        let seen = f.seen.lock().unwrap();
+        assert_eq!(seen.len(), 7);
+        assert!(seen[0].prompt.contains("Tool: Codex\n- big: Codex big\n"));
+        assert!(seen.iter().all(|r| !r.write_access));
+        let marking = &seen[6].prompt;
+        assert!(marking.contains("Answer A:") && marking.contains("Answer B:"));
+        assert!(!marking.contains("Codex") && !marking.contains("Claude"));
+        drop(seen);
+        assert_eq!(found.contenders[0].points, Some(5));
+        assert_eq!(found.contenders[1].points, Some(6));
+        assert_eq!(found.proposed, Some(1));
+        assert_eq!(found.searched_by, "Claude Code, frontier");
+        assert_eq!(f.engine.strongest().unwrap(), Some(found));
+
+        // The proposed model has passed the entrance test, so it can be
+        // made product owner straight away.
+        let mut state = f.engine.setup().unwrap().state;
+        state.product_owner = Some(ProductOwnerChoice {
+            tool: ToolId::Codex,
+            model: Some("big".into()),
+        });
+        assert!(f.engine.save_setup(state).unwrap().problems.is_empty());
     }
 
     #[test]
