@@ -98,6 +98,26 @@ export function ToolUpdate(props: {
     );
   }
 
+  // Beside the screens there is room for the fact and the button only;
+  // what the button runs is shown where there is room, and as its hint.
+  if (u.newer && props.quiet) {
+    return u.command ? (
+      <div className="stack tight">
+        <span className="small">
+          {u.name} {u.latest} is out. Yours is {u.installed}.
+        </span>
+        <button
+          className="btn primary"
+          title={`Runs in a window you can watch: ${u.command}`}
+          onClick={() => void open()}
+        >
+          Update {u.name}
+        </button>
+        {problem}
+      </div>
+    ) : null;
+  }
+
   if (u.newer) {
     return (
       <div className="stack tight">
