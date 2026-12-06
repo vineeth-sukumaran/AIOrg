@@ -23,6 +23,10 @@ use crate::store::Store;
 use crate::tools::{self, Connector, Discovery, SessionRequest, SignIn, ToolId, ToolInfo, Usage};
 use crate::work::{Backlog, ChangeRequest, Urgency, WorkStatus};
 
+#[path = "engine_build.rs"]
+mod building;
+pub use building::{BuildOptions, Built};
+
 const SETUP: &str = "setup";
 const ORG: &str = "org";
 const BACKLOG: &str = "backlog";
@@ -39,6 +43,8 @@ const CHAT_CONTEXT_TURNS: usize = 30;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(180);
 const INTERVIEWS: &str = "interviews";
 const FRONTIER: &str = "frontier";
+const BUILD: &str = "build";
+const BUILT: &str = "built";
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const HELP_TIMEOUT: Duration = Duration::from_secs(20);
 /// How much of a tool's help text is handed to the model.
@@ -59,6 +65,11 @@ pub struct Engine {
     /// What each seat is doing right now, by seat id. Only in memory: a
     /// seat is working exactly while one of its sessions runs.
     working: Mutex<HashMap<String, String>>,
+    /// True while a stage is being built, so that only one runs.
+    building: std::sync::atomic::AtomicBool,
+    /// Set when the customer asked the build to stop. It stops after the
+    /// session that is running.
+    stop_build: std::sync::atomic::AtomicBool,
     /// The windows opened for known tools (install, sign-in, update), by
     /// tool id, so the app can tell when the customer has closed one.
     windows: Mutex<HashMap<String, std::process::Child>>,
@@ -216,6 +227,8 @@ impl Engine {
             connectors,
             write: Mutex::new(()),
             working: Mutex::new(HashMap::new()),
+            building: std::sync::atomic::AtomicBool::new(false),
+            stop_build: std::sync::atomic::AtomicBool::new(false),
             windows: Mutex::new(HashMap::new()),
             keep_records_local: std::env::var_os("OMNIFORGE_KEEP_LOCAL").is_some(),
             git_remote: std::env::var("OMNIFORGE_TEST_REPOSITORY")
@@ -368,6 +381,7 @@ impl Engine {
             workdir,
             model: named,
             write_access: false,
+            network: false,
             service,
             profile,
             timeout,
@@ -501,6 +515,7 @@ impl Engine {
             workdir,
             model: None,
             write_access: false,
+            network: false,
             service: None,
             profile: Some(profile),
             timeout: PROBE_TIMEOUT,
@@ -733,6 +748,7 @@ impl Engine {
             workdir,
             model: None,
             write_access: false,
+            network: false,
             service,
             profile,
             timeout: TEST_TIMEOUT,
@@ -990,6 +1006,7 @@ impl Engine {
                     workdir,
                     model: named,
                     write_access: false,
+                    network: false,
                     service,
                     profile,
                     timeout: PROBE_TIMEOUT,
@@ -1135,6 +1152,7 @@ impl Engine {
             workdir,
             model: named,
             write_access: false,
+            network: false,
             service,
             profile,
             timeout,
@@ -1624,6 +1642,93 @@ mod tests {
                 return Err(EngineError::ToolFailed {
                     tool: self.tool.name().to_string(),
                     message: message.clone(),
+                });
+            }
+            // ---- the seats that build a stage
+            if request.prompt.starts_with("Split one stage") {
+                assert!(!request.write_access, "the architect only reads");
+                return Ok(SessionResult {
+                    text: r#"{"design": "Plain text files and a shell script.", "test_command": "sh test.sh",
+                        "needs_network": true, "network_why": "To fetch the test runner.", "commands": ["sh"],
+                        "packages": [
+                          {"title": "Store", "component": "core", "features": [], "build": "Keep tasks in a file.", "done_when": ["A task is kept."]},
+                          {"title": "Command", "component": "cli", "features": [], "build": "The add command.", "done_when": ["add works."]}]}"#
+                        .to_string(),
+                    session_id: None,
+                    model: request.model.clone(),
+                    usage: Usage::default(),
+                    cost_usd: None,
+                });
+            }
+            let package = request
+                .prompt
+                .split("Work package ")
+                .nth(1)
+                .and_then(|rest| rest.split(':').next())
+                .unwrap_or_default()
+                .to_string();
+            if request.prompt.starts_with("Write one work package") {
+                assert!(request.write_access, "the developer writes");
+                // The work: one file per package. Sent back, it is put right.
+                let fixed = request.prompt.contains("the verifier sent it back");
+                std::fs::write(
+                    request.workdir.join(format!("{package}.txt")),
+                    if fixed { "work, fixed\n" } else { "work\n" },
+                )
+                .unwrap();
+                return Ok(SessionResult {
+                    text: format!(
+                        r#"Done. {{"summary": "Wrote {package}.", "tests_passed": true, "open": ""}}"#
+                    ),
+                    session_id: None,
+                    model: request.model.clone(),
+                    usage: Usage::default(),
+                    cost_usd: None,
+                });
+            }
+            if request.prompt.starts_with("Check one work package") {
+                // A checking seat that leaves something behind.
+                std::fs::write(request.workdir.join("verifier-scratch.tmp"), "x").unwrap();
+                let work = std::fs::read_to_string(request.workdir.join(format!("{package}.txt")))
+                    .unwrap_or_default();
+                if request.prompt.contains(": Hopeless") {
+                    return Ok(SessionResult {
+                        text: r#"{"passed": false, "findings": ["It cannot work."]}"#.to_string(),
+                        session_id: None,
+                        model: request.model.clone(),
+                        usage: Usage::default(),
+                        cost_usd: None,
+                    });
+                }
+                // The second package is sent back once.
+                let passed = package != "S1-P2" || work.contains("fixed");
+                return Ok(SessionResult {
+                    text: if passed {
+                        r#"{"passed": true, "findings": []}"#.to_string()
+                    } else {
+                        r#"{"passed": false, "findings": ["The empty task is not handled."]}"#
+                            .to_string()
+                    },
+                    session_id: None,
+                    model: request.model.clone(),
+                    usage: Usage::default(),
+                    cost_usd: None,
+                });
+            }
+            if request.prompt.starts_with("Check a product against") {
+                let verdicts: Vec<String> = request
+                    .prompt
+                    .lines()
+                    .filter_map(|l| l.trim().strip_prefix("- F-"))
+                    .filter_map(|l| l.split(':').next())
+                    .map(|id| format!(r#"{{"id": "F-{id}", "met": true, "evidence": "Ran it."}}"#))
+                    .collect();
+                return Ok(SessionResult {
+                    text: format!(r#"{{"examples": [{}]}}"#, verdicts.join(",")),
+                    session_id: None,
+                    model: request.model.clone(),
+                    usage: Usage::default(),
+                    cost_usd: None,
                 });
             }
             Ok(SessionResult {
@@ -2422,6 +2527,279 @@ mod tests {
         assert!(asked.starts_with("The plan as it stands, for you to refer to"));
         assert!(asked.contains("\"F-002\""));
         assert!(asked.ends_with("why is listing in stage 2?"));
+    }
+
+    /// A fixture with an approved, saved plan and Codex chosen beside
+    /// Claude Code, so that there is a tool that may write.
+    fn ready_to_build() -> (Fixture, tempfile::TempDir) {
+        let mut f = fixture(None);
+        complete_setup(&f);
+        let mut state = f.engine.setup().unwrap().state;
+        for plan in &mut state.plans {
+            plan.enabled = matches!(plan.tool, ToolId::ClaudeCode | ToolId::Codex);
+        }
+        f.engine.save_setup(state).unwrap();
+        let remote = with_repository(&mut f);
+        f.engine.chat_send("I want a to-do list").unwrap();
+        f.engine.plan_draft(None).unwrap();
+        for part in Part::ALL {
+            f.engine.plan_approve(part).unwrap();
+        }
+        (f, remote)
+    }
+
+    #[test]
+    fn a_stage_is_split_approved_built_verified_and_merged() {
+        use crate::build::Phase;
+        use crate::work::WorkStatus;
+        let (f, remote) = ready_to_build();
+
+        // The team that is offered: the product owner's model splits the
+        // stage, the tool that may write does the rest.
+        let options = f.engine.build_options().unwrap();
+        assert_eq!(options.problem, None);
+        assert_eq!(options.stage, Some(1));
+        assert_eq!(options.features, ["F-001 Add a task"]);
+        assert_eq!(options.writers, [ToolId::Codex]);
+        let roles: Vec<(Role, ToolId)> = options.team.iter().map(|m| (m.role, m.tool)).collect();
+        assert_eq!(
+            roles,
+            [
+                (Role::SystemArchitect, ToolId::ClaudeCode),
+                (Role::Developer, ToolId::Codex),
+                (Role::Verifier, ToolId::Codex),
+                (Role::FeatureTester, ToolId::Codex),
+            ]
+        );
+
+        // Planning writes nothing. Codex had not taken the entrance test,
+        // so it takes it first.
+        let planned = f.engine.build_plan(1, options.team.clone()).unwrap();
+        assert_eq!(planned.phase, Phase::Planned);
+        assert_eq!(planned.packages.len(), 2);
+        assert!(planned.access.network);
+        assert_eq!(planned.branch, "stage-1");
+        assert!(f.engine.passed_entrance_test(ToolId::Codex, None).unwrap());
+        assert_eq!(f.engine.snapshot().unwrap().work.queued, 0);
+        // It cannot run before the customer approved it.
+        let early = f.engine.build_run().unwrap();
+        assert_eq!(early.phase, Phase::Failed);
+        assert!(early.problem.unwrap().contains("has to be approved"));
+        let planned = f.engine.build_plan(1, options.team.clone()).unwrap();
+        assert_eq!(planned.phase, Phase::Planned);
+
+        // One approval, with the network allowed.
+        let approved = f.engine.build_approve(true).unwrap();
+        assert_eq!(approved.phase, Phase::Building);
+        assert_eq!(f.engine.snapshot().unwrap().work.queued, 2);
+        let before = f.seen.lock().unwrap().len();
+
+        let built = f.engine.build_run().unwrap();
+        assert_eq!(built.phase, Phase::Done, "{:?}", built.problem);
+        assert!(built.sent);
+        assert!(built.all_examples_met());
+        assert_eq!(built.examples[0].id, "F-001-A1");
+        // The first package passed at once; the second was sent back once.
+        assert_eq!(built.packages[0].attempts, 1);
+        assert_eq!(built.packages[1].attempts, 2);
+        assert!(
+            built
+                .packages
+                .iter()
+                .all(|p| p.status == WorkStatus::Merged)
+        );
+        assert!(built.packages[1].commit.is_some());
+        assert_eq!(f.engine.snapshot().unwrap().work.merged, 2);
+
+        // Who was asked, in order, and with what rights.
+        let sessions: Vec<(bool, bool, String)> = f.seen.lock().unwrap()[before..]
+            .iter()
+            .map(|r| {
+                (
+                    r.write_access,
+                    r.network,
+                    r.prompt
+                        .split_whitespace()
+                        .take(3)
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                )
+            })
+            .collect();
+        let said: Vec<&str> = sessions.iter().map(|s| s.2.as_str()).collect();
+        assert_eq!(
+            said,
+            [
+                "Write one work",
+                "Check one work",
+                "Write one work",
+                "Check one work",
+                "Write one work",
+                "Check one work",
+                "Check a product",
+            ]
+        );
+        assert!(
+            sessions.iter().all(|s| s.0 && s.1),
+            "held to the folder, network as approved"
+        );
+        // The developer was told what the verifier found.
+        let rework = &f.seen.lock().unwrap()[before + 4];
+        assert!(rework.prompt.contains("The empty task is not handled."));
+        assert_eq!(
+            rework.role_card.as_deref(),
+            rolecards::starter(Role::Developer)
+        );
+
+        // The work is on the stage's branch in the repository, with its
+        // record; what the checking seats left behind is not.
+        let workspace = f.workspace.path();
+        assert!(!workspace.join("verifier-scratch.tmp").exists());
+        let on_branch = |file: &str| {
+            std::process::Command::new("git")
+                .args([
+                    "-C",
+                    &remote.path().display().to_string(),
+                    "show",
+                    &format!("stage-1:{file}"),
+                ])
+                .output()
+                .unwrap()
+        };
+        assert!(on_branch("S1-P2.txt").status.success());
+        let record =
+            String::from_utf8_lossy(&on_branch("product/build/stage-1.md").stdout).to_string();
+        assert!(
+            record.contains("- Developer: Codex, its own choice of model"),
+            "{record}"
+        );
+        assert!(record.contains("- Network for commands: allowed"));
+        assert!(
+            record.contains("- Verifier: The empty task is not handled.")
+                || record.contains("Times written: 2")
+        );
+        assert!(
+            record.contains("- F-001-A1 met: add saves the task Evidence: Ran it."),
+            "{record}"
+        );
+        // The baseline does not hold the work until the customer merges.
+        assert!(!files_in(&remote).contains(&"S1-P1.txt".to_string()));
+
+        // The seats were taken on the way the method says.
+        let seats = f.engine.snapshot().unwrap().seats;
+        let roles: Vec<&str> = seats.iter().map(|s| s.role_title.as_str()).collect();
+        for role in [
+            "Software architect",
+            "Developer",
+            "Verifier",
+            "Feature tester",
+        ] {
+            assert!(roles.contains(&role), "{roles:?}");
+        }
+
+        // The customer merges; the next stage is offered.
+        let merged = f.engine.build_merge().unwrap();
+        assert!(merged.merged.is_some());
+        assert!(files_in(&remote).contains(&"S1-P1.txt".to_string()));
+        assert!(f.engine.build_merge().is_err(), "merged once");
+        let next = f.engine.build_options().unwrap();
+        assert_eq!(next.stage, Some(2));
+        assert_eq!(next.built.len(), 1);
+    }
+
+    #[test]
+    fn a_stage_is_not_built_without_an_approved_plan_or_a_tool_that_may_write() {
+        // No plan.
+        let f = fixture(None);
+        complete_setup(&f);
+        let options = f.engine.build_options().unwrap();
+        assert_eq!(options.stage, None);
+        assert!(options.problem.unwrap().contains("no plan yet"));
+
+        // A plan, but only Claude Code, which is not held to the folder.
+        let mut f = fixture(None);
+        complete_setup(&f);
+        let _remote = with_repository(&mut f);
+        f.engine.chat_send("I want a to-do list").unwrap();
+        f.engine.plan_draft(None).unwrap();
+        for part in Part::ALL {
+            f.engine.plan_approve(part).unwrap();
+        }
+        let options = f.engine.build_options().unwrap();
+        assert_eq!(options.stage, Some(1));
+        assert!(
+            options
+                .problem
+                .unwrap()
+                .contains("needs Codex or Antigravity")
+        );
+        let team: Vec<crate::build::Member> = crate::build::TEAM
+            .into_iter()
+            .map(|role| crate::build::Member {
+                role,
+                tool: ToolId::ClaudeCode,
+                model: Some("frontier".into()),
+            })
+            .collect();
+        let refused = f.engine.build_plan(1, team).unwrap_err().to_string();
+        assert!(refused.contains("held to the work folder"), "{refused}");
+        assert!(f.engine.build_approve(false).is_err());
+    }
+
+    #[test]
+    fn a_package_that_fails_twice_stops_the_stage_and_can_be_taken_up_again() {
+        use crate::build::Phase;
+        use crate::work::WorkStatus;
+        let (f, _remote) = ready_to_build();
+        let team = f.engine.build_options().unwrap().team;
+        f.engine.build_plan(1, team).unwrap();
+        // A package the stand-in verifier never passes.
+        let mut b = f.engine.build().unwrap().unwrap();
+        b.packages[0].title = "Hopeless store".into();
+        f.engine.store.save(BUILD, &Some(b)).unwrap();
+        f.engine.build_approve(false).unwrap();
+
+        let stopped = f.engine.build_run().unwrap();
+        assert_eq!(stopped.phase, Phase::Failed);
+        assert!(
+            stopped
+                .problem
+                .as_deref()
+                .unwrap()
+                .contains("S1-P1 did not pass verification in 2 tries"),
+            "{:?}",
+            stopped.problem
+        );
+        assert_eq!(stopped.packages[0].status, WorkStatus::Failed);
+        assert_eq!(stopped.packages[0].attempts, 2);
+        assert_eq!(stopped.packages[0].findings, ["It cannot work."]);
+        // The second package was never begun, and nothing was tested.
+        assert_eq!(stopped.packages[1].status, WorkStatus::Queued);
+        assert!(stopped.examples.is_empty());
+        // What was written is kept on the branch, with the record.
+        assert!(stopped.sent);
+        assert_eq!(f.engine.snapshot().unwrap().work.failed, 1);
+        // The network was not allowed, so no session had it.
+        assert!(f.seen.lock().unwrap().iter().all(|r| !r.network));
+        // A failed stage cannot be merged.
+        assert!(f.engine.build_merge().is_err());
+
+        // The customer takes it up again; this time the package can pass.
+        let mut b = f.engine.build().unwrap().unwrap();
+        b.packages[0].title = "Store".into();
+        f.engine.store.save(BUILD, &Some(b)).unwrap();
+        let again = f.engine.build_approve(false).unwrap();
+        assert_eq!(again.phase, Phase::Building);
+        assert_eq!(again.packages[0].status, WorkStatus::Queued);
+        assert_eq!(again.packages[0].attempts, 0);
+        let built = f.engine.build_run().unwrap();
+        assert_eq!(built.phase, Phase::Done, "{:?}", built.problem);
+        assert!(
+            built
+                .packages
+                .iter()
+                .all(|p| p.status == WorkStatus::Merged)
+        );
     }
 
     #[test]

@@ -10,6 +10,10 @@ use crate::seat::Role;
 pub fn starter(role: Role) -> Option<&'static str> {
     match role {
         Role::ProductOwner => Some(PRODUCT_OWNER),
+        Role::SystemArchitect => Some(SYSTEM_ARCHITECT),
+        Role::Developer => Some(DEVELOPER),
+        Role::Verifier => Some(VERIFIER),
+        Role::FeatureTester => Some(FEATURE_TESTER),
         _ => None,
     }
 }
@@ -27,6 +31,22 @@ Rules:
 - Do not write code and do not change files. Other roles do that later.
 - Do not invent requirements. If you assume something, say so and ask.
 - Keep answers short and in plain language.
+";
+
+const SYSTEM_ARCHITECT: &str = "\
+You are the system architect of a software product. You decide how the product is put together and split the work into packages that others write. You do not write code and you do not change files. Prefer the simplest design that meets what the customer approved.
+";
+
+const DEVELOPER: &str = "\
+You are a developer of a software product. You write one work package at a time, with its automated tests, exactly as the package and the design say. You work only inside the folder you are given. You say plainly what you did not do.
+";
+
+const VERIFIER: &str = "\
+You are the verifier of a software product. You check work another agent wrote, against what the package asked for. You trust what you run and read yourself, not what the author says. You never change the work.
+";
+
+const FEATURE_TESTER: &str = "\
+You are the feature tester of a software product. You check the product against the customer's acceptance examples, as the customer would use it. You report what you saw, and you never change the product.
 ";
 
 /// What the product owner is asked when it drafts or redrafts the plan.
@@ -94,7 +114,12 @@ mod tests {
     fn the_product_owner_has_a_starter_card() {
         let card = starter(Role::ProductOwner).unwrap();
         assert!(card.contains("acceptance examples"));
-        assert!(starter(Role::Developer).is_none());
+        // The seats that build a stage have one each.
+        for role in crate::build::TEAM {
+            assert!(starter(role).is_some(), "{}", role.title());
+        }
+        // Roles this version does not run yet have none.
+        assert!(starter(Role::Auditor).is_none());
     }
 
     #[test]

@@ -156,6 +156,150 @@ pub fn push(workspace: &Path) -> Result<()> {
     Ok(())
 }
 
+// ---- building: a stage's branch ---------------------------------------------
+
+fn text_of(workspace: &Path, args: &[&str], what: &str) -> Result<String> {
+    let out = git(Some(workspace), args)?;
+    if !out.success() {
+        return Err(failed(what, &out));
+    }
+    Ok(out.stdout.trim().to_string())
+}
+
+/// The branch the workspace is on.
+pub fn current_branch(workspace: &Path) -> Result<String> {
+    text_of(
+        workspace,
+        &["rev-parse", "--abbrev-ref", "HEAD"],
+        "The workspace's branch could not be read",
+    )
+}
+
+/// The short id of the commit the workspace is at.
+pub fn head(workspace: &Path) -> Result<String> {
+    text_of(
+        workspace,
+        &["rev-parse", "--short", "HEAD"],
+        "The commit could not be read",
+    )
+}
+
+/// Whether anything in the workspace differs from the last commit.
+pub fn has_changes(workspace: &Path) -> Result<bool> {
+    Ok(!text_of(
+        workspace,
+        &["status", "--porcelain"],
+        "The workspace's state could not be read",
+    )?
+    .is_empty())
+}
+
+/// Moves the workspace to a stage's branch, making it from where the
+/// workspace stands if it does not exist yet.
+pub fn start_branch(workspace: &Path, branch: &str) -> Result<()> {
+    let exists = git(
+        Some(workspace),
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ],
+    )?
+    .success();
+    let moved = if exists {
+        git(Some(workspace), &["checkout", branch])?
+    } else {
+        git(Some(workspace), &["checkout", "-b", branch])?
+    };
+    if !moved.success() {
+        return Err(failed(
+            "The branch for this stage could not be opened",
+            &moved,
+        ));
+    }
+    Ok(())
+}
+
+/// Commits everything that changed in the workspace. Returns the commit's
+/// short id, or `None` when nothing had changed.
+pub fn commit_all(workspace: &Path, message: &str) -> Result<Option<String>> {
+    let added = git(Some(workspace), &["add", "-A"])?;
+    if !added.success() {
+        return Err(failed("The work could not be added", &added));
+    }
+    // Exit code 1 means there is something to commit.
+    if git(Some(workspace), &["diff", "--cached", "--quiet"])?.code != Some(1) {
+        return Ok(None);
+    }
+    let committed = git(Some(workspace), &["commit", "-m", message])?;
+    if !committed.success() {
+        return Err(failed("The work could not be committed", &committed));
+    }
+    head(workspace).map(Some)
+}
+
+/// The files that differ between a commit and where the workspace is now.
+pub fn files_changed_since(workspace: &Path, base: &str) -> Result<Vec<String>> {
+    Ok(text_of(
+        workspace,
+        &["diff", "--name-only", base, "HEAD"],
+        "The changed files could not be listed",
+    )?
+    .lines()
+    .map(str::to_string)
+    .collect())
+}
+
+/// Throws away whatever was changed and not committed. Used after a seat
+/// that only checks has run, so that it cannot leave changes behind.
+/// Returns whether there was anything to throw away.
+pub fn discard_uncommitted(workspace: &Path) -> Result<bool> {
+    if !has_changes(workspace)? {
+        return Ok(false);
+    }
+    let reset = git(Some(workspace), &["reset", "--hard", "--quiet"])?;
+    if !reset.success() {
+        return Err(failed("Changes could not be undone", &reset));
+    }
+    let cleaned = git(Some(workspace), &["clean", "-fd", "--quiet"])?;
+    if !cleaned.success() {
+        return Err(failed("New files could not be removed", &cleaned));
+    }
+    Ok(true)
+}
+
+/// Sends a branch to the repository.
+pub fn push_branch(workspace: &Path, branch: &str) -> Result<()> {
+    let pushed = git(Some(workspace), &["push", "-u", "origin", branch])?;
+    if !pushed.success() {
+        return Err(failed(
+            "The branch could not be sent to the repository",
+            &pushed,
+        ));
+    }
+    Ok(())
+}
+
+/// Brings a stage's branch into the baseline with a merge commit, leaving
+/// the workspace on the baseline. Returns the merge's short id.
+pub fn merge_into(workspace: &Path, baseline: &str, branch: &str, message: &str) -> Result<String> {
+    let moved = git(Some(workspace), &["checkout", baseline])?;
+    if !moved.success() {
+        return Err(failed("The baseline could not be opened", &moved));
+    }
+    let merged = git(
+        Some(workspace),
+        &["merge", "--no-ff", "-m", message, branch],
+    )?;
+    if !merged.success() {
+        // Leave the baseline as it was.
+        let _ = git(Some(workspace), &["merge", "--abort"]);
+        return Err(failed("The stage could not be merged", &merged));
+    }
+    head(workspace)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,5 +442,60 @@ mod tests {
             "https://github.com/owner/other"
         ));
         assert!(same_repository("/srv/git/product/", "/srv/git/product"));
+    }
+
+    #[test]
+    fn a_stage_is_built_on_its_own_branch_and_merged_on_request() {
+        let remote = remote();
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        prepare_workspace(ws, &remote.url).unwrap();
+        for (key, value) in [
+            ("user.name", "Test Customer"),
+            ("user.email", "t@example.com"),
+        ] {
+            assert!(git(Some(ws), &["config", key, value]).unwrap().success());
+        }
+        commit_files(ws, &[("product/plan.md".into(), "plan\n".into())], "Plan").unwrap();
+        let baseline = current_branch(ws).unwrap();
+        let base = head(ws).unwrap();
+
+        start_branch(ws, "stage-1").unwrap();
+        assert_eq!(current_branch(ws).unwrap(), "stage-1");
+        // Nothing changed yet: nothing to commit.
+        assert_eq!(commit_all(ws, "empty").unwrap(), None);
+
+        std::fs::create_dir_all(ws.join("src")).unwrap();
+        std::fs::write(ws.join("src/app.txt"), "code\n").unwrap();
+        assert!(has_changes(ws).unwrap());
+        let commit = commit_all(ws, "Stage 1, package 1").unwrap().unwrap();
+        assert_eq!(head(ws).unwrap(), commit);
+        assert_eq!(files_changed_since(ws, &base).unwrap(), ["src/app.txt"]);
+
+        // A seat that only checks left a change and a new file behind.
+        std::fs::write(ws.join("src/app.txt"), "tampered\n").unwrap();
+        std::fs::write(ws.join("left-behind.log"), "x").unwrap();
+        assert!(discard_uncommitted(ws).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(ws.join("src/app.txt"))
+                .unwrap()
+                .trim(),
+            "code"
+        );
+        assert!(!ws.join("left-behind.log").exists());
+        assert!(!discard_uncommitted(ws).unwrap());
+
+        // Opening the branch again returns to it.
+        start_branch(ws, "stage-1").unwrap();
+        push_branch(ws, "stage-1").unwrap();
+        // The baseline has not moved until the customer merges.
+        assert!(
+            !git(Some(ws), &["show", &format!("{baseline}:src/app.txt")])
+                .unwrap()
+                .success()
+        );
+        merge_into(ws, &baseline, "stage-1", "Merge stage 1").unwrap();
+        assert_eq!(current_branch(ws).unwrap(), baseline);
+        assert!(ws.join("src/app.txt").exists());
     }
 }

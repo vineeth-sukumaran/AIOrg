@@ -240,6 +240,13 @@ pub(crate) fn arguments(request: &SessionRequest) -> Vec<String> {
     if request.write_access {
         args.push("--sandbox".to_string());
         args.push("workspace-write".to_string());
+        if request.network {
+            // The sandbox keeps commands off the network unless this is
+            // set. For this one session only (OpenAI's page on approvals
+            // and security, read on 6 December 2026).
+            args.push("-c".to_string());
+            args.push("sandbox_workspace_write.network_access=true".to_string());
+        }
     }
     args
 }
@@ -364,6 +371,7 @@ mod tests {
             workdir: PathBuf::from("/work"),
             model: model.map(str::to_string),
             write_access,
+            network: false,
             service: None,
             profile: None,
             timeout: Duration::from_secs(5),
@@ -412,6 +420,31 @@ mod tests {
         assert_eq!(
             arguments(&request(false, None)),
             ["exec", "--json", "--skip-git-repo-check", "-C", "/work"]
+        );
+    }
+
+    #[test]
+    fn the_network_is_opened_only_for_a_write_session_that_was_given_it() {
+        let mut writing = request(true, None);
+        assert!(
+            !arguments(&writing)
+                .iter()
+                .any(|a| a.contains("network_access"))
+        );
+        writing.network = true;
+        let args = arguments(&writing);
+        let at = args.iter().position(|a| a == "workspace-write").unwrap();
+        assert_eq!(
+            args[at + 1..],
+            ["-c", "sandbox_workspace_write.network_access=true"]
+        );
+        // A session that may not write never gets the network either.
+        let mut reading = request(false, None);
+        reading.network = true;
+        assert!(
+            !arguments(&reading)
+                .iter()
+                .any(|a| a.contains("network_access"))
         );
     }
 

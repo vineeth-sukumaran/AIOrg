@@ -347,6 +347,9 @@ pub struct SessionRequest {
     pub model: Option<String>,
     /// Whether the tool may change files in `workdir`.
     pub write_access: bool,
+    /// Whether commands the tool runs may use the network, for a session
+    /// that may write. The customer approves this once for a stage.
+    pub network: bool,
     /// Set when the model belongs to a service the customer added, which
     /// the tool reaches on their behalf.
     pub service: Option<ServiceAccess>,
@@ -418,6 +421,16 @@ pub struct SessionResult {
     pub usage: Usage,
     /// The tool's own cost estimate, when it reports one.
     pub cost_usd: Option<f64>,
+}
+
+/// Whether a tool has a way to write that is held to the work folder and
+/// needs no approval while it runs. Checked on a customer's PC on
+/// 6 December 2026: Codex 0.167 (`--sandbox workspace-write`) and
+/// Antigravity's agy 1.5.25 (its sandbox with accept-edits). Claude Code's
+/// accept-edits mode was not checked for where commands may write, OpenCode
+/// has no sandbox, and a tool known through a profile runs read-only.
+pub fn can_write(tool: ToolId) -> bool {
+    matches!(tool, ToolId::Codex | ToolId::Antigravity)
 }
 
 /// The names a tool might accept for a model name the customer typed, the
@@ -625,6 +638,7 @@ mod tests {
             workdir: PathBuf::from("."),
             model: None,
             write_access: false,
+            network: false,
             service: None,
             profile: None,
             timeout: Duration::from_secs(1),

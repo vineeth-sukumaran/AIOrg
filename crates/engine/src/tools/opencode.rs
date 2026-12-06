@@ -231,6 +231,7 @@ mod tests {
             workdir: PathBuf::from("work"),
             model: Some("maker/big".into()),
             write_access,
+            network: false,
             service: Some(service(Some("ROUTER_KEY"))),
             profile: None,
             timeout: Duration::from_secs(1),

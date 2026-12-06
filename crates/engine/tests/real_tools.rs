@@ -25,6 +25,7 @@ fn probe(tool: ToolId) {
         workdir: workdir.path().to_path_buf(),
         model: None,
         write_access: false,
+        network: false,
         service: None,
         profile: None,
         timeout: Duration::from_secs(180),
@@ -114,6 +115,7 @@ fn real_carriers_reach_a_service() {
             workdir: workdir.path().to_path_buf(),
             model: Some(model.clone()),
             write_access: false,
+            network: false,
             service: Some(ServiceAccess {
                 id: "omniforgetest".into(),
                 name: "OmniForge test".into(),

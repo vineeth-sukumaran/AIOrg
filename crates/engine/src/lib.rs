@@ -8,6 +8,7 @@
 //! a command-line front end later.
 
 pub mod budget;
+pub mod build;
 pub mod chat;
 pub mod cost;
 pub mod engine;

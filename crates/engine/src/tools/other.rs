@@ -126,6 +126,7 @@ mod tests {
             workdir: std::env::temp_dir(),
             model: model.map(str::to_string),
             write_access: false,
+            network: false,
             service: None,
             profile: Some(profile),
             timeout: Duration::from_secs(20),

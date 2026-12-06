@@ -301,6 +301,7 @@ mod tests {
             workdir: PathBuf::from("."),
             model: model.map(str::to_string),
             write_access,
+            network: false,
             service: None,
             profile: None,
             timeout: Duration::from_secs(5),
