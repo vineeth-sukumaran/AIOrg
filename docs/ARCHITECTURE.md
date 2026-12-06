@@ -130,8 +130,15 @@ step asks each installed tool, and for a signed-out one offers a button.
 `tools::signin` then opens a terminal window that runs the tool's own
 sign-in (`claude auth login --claudeai`, `codex login`, or `agy` itself).
 The customer completes it there and in the browser. The app starts the
-window and nothing more, and asks the tool again when the customer returns.
+window and nothing more. After the button it asks the tool again every few
+seconds for ten minutes, so the customer presses nothing else.
 Setup does not finish while a chosen tool reports itself signed out.
+
+The same button stands wherever the app says a tool is signed out: the
+first step, the product owner step (a signed-out tool's models cannot be
+chosen or compared), the last step's list of what is still needed, and the
+product owner and plan screens. The app never sends the customer to a
+terminal unless the window could not be opened.
 
 ## What the tools report
 

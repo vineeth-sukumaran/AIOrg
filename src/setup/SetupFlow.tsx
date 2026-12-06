@@ -12,6 +12,7 @@ import type {
 } from "../api";
 import { Mark } from "../Mark";
 import { ConnectStep, DiscoverStep, OwnerStep, ReserveStep } from "./steps";
+import { SignInGuide } from "./SignInGuide";
 
 export interface Probe {
   running: boolean;
@@ -31,7 +32,8 @@ export interface StepProps {
   probes: Partial<Record<ToolId, Probe>>;
   found: Partial<Record<ToolId, Found>>;
   /** Asks a tool about its plan, models and limits. */
-  discover: (tool: ToolId) => void;
+  /** Asks a tool about itself again; done when it has answered. */
+  discover: (tool: ToolId) => Promise<void>;
   change: (patch: Partial<SetupState>) => void;
   changePlan: (tool: ToolId, patch: Partial<PlanSetup>) => void;
   detect: () => void;
@@ -227,9 +229,13 @@ export function SetupFlow(props: {
     }
   };
 
-  // A service or an added tool is saved as soon as it is added or removed,
-  // so that it can be tested and chosen right away.
-  const services = JSON.stringify([state.services, state.profiles]);
+  // A service, an added tool or the choice of tools is saved as soon as it
+  // changes, so that it can be tested and chosen right away.
+  const services = JSON.stringify([
+    state.services,
+    state.profiles,
+    state.plans.map((p) => [p.tool, p.enabled]),
+  ]);
   const savedServices = useRef(services);
   useEffect(() => {
     if (savedServices.current === services) return;
@@ -268,6 +274,10 @@ export function SetupFlow(props: {
   };
 
   const last = step === STEPS.length - 1;
+  /** Chosen tools that reported they are signed out. */
+  const signedOut = state.plans
+    .filter((p) => p.enabled && found[p.tool]?.result?.signed_in === false)
+    .map((p) => p.tool);
   const Current = STEPS[step].view;
 
   return (
@@ -309,7 +319,7 @@ export function SetupFlow(props: {
             tools={tools}
             probes={probes}
             found={found}
-            discover={(tool) => void discover(tool)}
+            discover={discover}
             change={change}
             changePlan={changePlan}
             detect={() => void detect()}
@@ -326,6 +336,17 @@ export function SetupFlow(props: {
               </ul>
             </div>
           )}
+          {last &&
+            signedOut.map((tool) => (
+              <SignInGuide
+                key={tool}
+                tool={tool}
+                onCheck={async () => {
+                  await discover(tool);
+                  await save();
+                }}
+              />
+            ))}
           {error && (
             <p className="status bad" role="alert">
               {error}

@@ -17,7 +17,8 @@ Private and proprietary. See `LICENSE`.
      the PATH or where their apps and editor extensions keep them. You
      choose which subscriptions to use and a folder on the PC. A tool that
      is installed but signed out gets a button that opens the tool's own
-     sign-in; the app never sees the login. For the
+     sign-in, wherever the app says so; the app never sees the login and
+     notices by itself when you have signed in. For the
      product's repository the app guides you: it opens GitHub's own page
      with the name filled in to create a private one, or takes the address
      of one you have, then checks that Git can reach it.

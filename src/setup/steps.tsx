@@ -184,7 +184,10 @@ function ToolFound({ tool }: { tool: ToolInfo }) {
 }
 
 /** Whether an installed tool is signed in, with the way to sign in if not. */
-function SignedIn(props: { state: Found | undefined; onCheck: () => void }) {
+function SignedIn(props: {
+  state: Found | undefined;
+  onCheck: () => void | Promise<void>;
+}) {
   const result = props.state?.result;
   if (!result)
     return props.state?.asking ? (
@@ -213,7 +216,7 @@ export function DiscoverStep({ state, probes, probe, found, discover }: StepProp
   // Ask each chosen tool once when this step opens.
   useEffect(() => {
     for (const tool of chosenTools.split(",").filter(Boolean) as ToolId[]) {
-      if (!found[tool]) discover(tool);
+      if (!found[tool]) void discover(tool);
     }
     // Only the list of chosen tools should start this again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -246,7 +249,7 @@ export function DiscoverStep({ state, probes, probe, found, discover }: StepProp
                       <button
                         className="btn"
                         disabled={asked?.asking}
-                        onClick={() => discover(plan.tool)}
+                        onClick={() => void discover(plan.tool)}
                       >
                         Ask again
                       </button>
@@ -311,7 +314,13 @@ export function DiscoverStep({ state, probes, probe, found, discover }: StepProp
 }
 
 /** What one tool reported: sign-in, plan, limits, models. */
-function Reported({ found, onCheck }: { found: Discovery; onCheck: () => void }) {
+function Reported({
+  found,
+  onCheck,
+}: {
+  found: Discovery;
+  onCheck: () => void | Promise<void>;
+}) {
   if (found.problem && found.signed_in === null)
     return (
       <span className="status bad" role="status">
@@ -383,7 +392,14 @@ function Reported({ found, onCheck }: { found: Discovery; onCheck: () => void })
 }
 
 /** Step 3: which tool and model hold the product owner seat. */
-export function OwnerStep({ state, found, change }: StepProps) {
+export function OwnerStep({
+  state,
+  tools,
+  found,
+  change,
+  changePlan,
+  discover,
+}: StepProps) {
   const chosen = state.plans.filter((p) => p.enabled);
   const owner = state.product_owner;
   const models = owner ? (found[owner.tool]?.result?.models ?? []) : [];
@@ -541,6 +557,13 @@ export function OwnerStep({ state, found, change }: StepProps) {
       {owner && (
         <EntranceTest key={`${owner.tool}/${owner.model ?? ""}`} tool={owner.tool} model={owner.model} />
       )}
+      <LeftOut
+        state={state}
+        tools={tools}
+        found={found}
+        changePlan={changePlan}
+        discover={discover}
+      />
       {owner && (
         <Strongest
           tool={owner.tool}
@@ -556,6 +579,50 @@ export function OwnerStep({ state, found, change }: StepProps) {
         />
       )}
     </>
+  );
+}
+
+/**
+ * Installed tools whose models cannot be chosen or compared yet, each with
+ * the one button that changes it: sign in, or use the tool.
+ */
+function LeftOut({
+  state,
+  tools,
+  found,
+  changePlan,
+  discover,
+}: Pick<StepProps, "state" | "tools" | "found" | "changePlan" | "discover">) {
+  const installed = (tools ?? []).filter((t) => t.installed);
+  const signedOut = installed.filter((t) => found[t.id]?.result?.signed_in === false);
+  const unused = installed.filter(
+    (t) =>
+      found[t.id]?.result?.signed_in === true &&
+      !state.plans.some((p) => p.tool === t.id && p.enabled),
+  );
+  if (signedOut.length === 0 && unused.length === 0) return null;
+
+  return (
+    <section className="stack" aria-label="Tools that are left out">
+      {signedOut.map((t) => (
+        <SignInGuide
+          key={t.id}
+          tool={t.id}
+          onCheck={() => discover(t.id)}
+          why="Its models cannot be chosen or compared until you sign in to it once."
+        />
+      ))}
+      {unused.map((t) => (
+        <div className="row spread" key={t.id}>
+          <span className="small">
+            {t.name} is signed in but not chosen, so its models are left out.
+          </span>
+          <button className="btn" onClick={() => changePlan(t.id, { enabled: true })}>
+            Use {t.name}
+          </button>
+        </div>
+      ))}
+    </section>
   );
 }
 

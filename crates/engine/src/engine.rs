@@ -254,7 +254,7 @@ impl Engine {
                 .any(|d| d.tool == plan.tool && d.signed_in == Some(false));
             if signed_out {
                 problems.push(format!(
-                    "{} is not signed in. Sign in on the first step, or leave it out.",
+                    "{} is not signed in. Sign in to it, or leave it out.",
                     plan.tool.name()
                 ));
             }

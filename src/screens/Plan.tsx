@@ -125,7 +125,7 @@ export function Plan(props: {
         </p>
       )}
       {signedOut && props.owner && (
-        <SignInGuide tool={props.owner.tool} onCheck={() => void checkSignIn()} />
+        <SignInGuide tool={props.owner.tool} onCheck={checkSignIn} />
       )}
 
       {drafting && (
