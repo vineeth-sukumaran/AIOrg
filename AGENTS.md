@@ -42,6 +42,7 @@ built and `docs/ARCHITECTURE.md` for how it fits together.
 | `src` | The window (React and TypeScript). |
 | `src/api/types.ts` | The data shapes shared with the engine. Must match the Rust types. |
 | `src/api/preview.ts` | Sample data for `npm run dev` in a browser. Never used by the app. |
+| `tests/e2e/cdp.mjs` | Drives the real app on Windows against the real tools. Its header says how. |
 | `.github/workflows` | `ci.yml` checks every push; `release.yml` builds installers. |
 
 ## Conventions
@@ -72,6 +73,7 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test -p aiorg-engine
 npm run build
+npm test
 ```
 
 `cargo clippy --workspace` compiles the app shell, which needs the UI built

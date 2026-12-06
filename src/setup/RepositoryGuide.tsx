@@ -206,8 +206,9 @@ export function RepositoryGuide(props: {
               </div>
               <span className="hint">
                 GitHub opens in your browser with the name filled in and set to
-                private. Sign in if asked, press "Create repository", then come
-                back here.
+                private. It may first ask you to sign in or to confirm a
+                security setting. After that, press "Create repository", then
+                come back here.
               </span>
               {link && !unopened && (
                 <span className="status small" role="status">

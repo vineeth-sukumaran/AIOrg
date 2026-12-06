@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { Answer } from "../Answer";
 import { api, errorText, TOOL_NAMES } from "../api";
 import type { ChatTurn, ProductOwnerChoice } from "../api";
 import { toolAndModel, usageText } from "../format";
@@ -60,6 +61,10 @@ export function OwnerChat(props: {
         <h1>Product owner</h1>
         <p className="soft">
           {toolAndModel(props.owner?.tool ?? null, props.owner?.model ?? null)}
+        </p>
+        <p className="later">
+          This version stops at the conversation. Turning it into an agreed
+          plan and building from it are not built yet.
         </p>
       </header>
 
@@ -147,7 +152,7 @@ function Turn({ turn }: { turn: ChatTurn }) {
     <div className={`turn ${owner ? "owner" : ""}`}>
       <div className="who">{owner ? "Product owner" : "You"}</div>
       <div>
-        <div className="said">{turn.text}</div>
+        {owner ? <Answer text={turn.text} /> : <div className="said">{turn.text}</div>}
         {owner && turn.usage && (
           <div className="used">Used {usageText(turn.usage)}</div>
         )}

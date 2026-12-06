@@ -114,8 +114,8 @@ function ToolFound({ tool }: { tool: ToolInfo }) {
     <span className="status small">
       <span className="dot ok" />
       <span>
-        Found{tool.found_in ? ` ${tool.found_in}` : ""}
-        {tool.version ? `, ${tool.version}` : ""}
+        Found{tool.found_in ? `, ${tool.found_in}` : ""}
+        {tool.version ? `: ${tool.version}` : ""}
       </span>
     </span>
   );
@@ -444,18 +444,17 @@ export function ReserveStep({ state, found, changePlan }: StepProps) {
                 <div className="stack tight">
                   <span className="name">{TOOL_NAMES[plan.tool]}</span>
                   {reported && (reported.limits.length > 0 || reported.credits !== null) && (
-                    <span className="soft small">
-                      Right now:{" "}
-                      {[
-                        ...reported.limits.map(limitText),
-                        reported.credits !== null
-                          ? `${count(reported.credits)} prepaid credits`
-                          : null,
-                      ]
-                        .filter(Boolean)
-                        .join("; ")}
-                      .
-                    </span>
+                    <dl className="facts">
+                      <dt>Now</dt>
+                      <dd>
+                        {reported.limits.map((limit) => (
+                          <div key={limit.name}>{limitText(limit)}</div>
+                        ))}
+                        {reported.credits !== null && (
+                          <div>{count(reported.credits)} prepaid credits</div>
+                        )}
+                      </dd>
+                    </dl>
                   )}
                   <div className="field">
                     <label htmlFor={`share-${plan.tool}`}>

@@ -36,10 +36,11 @@ jobs:
 
       - uses: swatinem/rust-cache@v2
 
-      - name: Build the UI
+      - name: Build and test the UI
         run: |
           npm ci
           npm run build
+          npm test
 
       - name: Check formatting
         run: cargo fmt --all --check

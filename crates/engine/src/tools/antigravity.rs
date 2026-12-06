@@ -133,7 +133,7 @@ pub(crate) fn parse_usage(stdout: &str) -> Vec<Limit> {
                 .trim_end_matches("Limit")
                 .trim();
             Some(Limit {
-                name: format!("{group}: {}", window.to_lowercase()),
+                name: format!("{group}, {}", window.to_lowercase()),
                 remaining_percent: Some(percent.clamp(0.0, 100.0)),
                 resets_at: cells.next().and_then(parse_utc),
             })
@@ -356,10 +356,10 @@ mod tests {
         let json = r#"{"conversation_id":"","status":"SUCCESS","response":"Gemini Models\tWeekly Limit Remaining\t92%\t2026-12-12T18:59:01Z\nGemini Models\tFive Hour Limit Remaining\t100%\t2026-12-05T23:59:01Z\nClaude and GPT models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z\n"}"#;
         let limits = parse_usage(json);
         assert_eq!(limits.len(), 3);
-        assert_eq!(limits[0].name, "Gemini Models: weekly");
+        assert_eq!(limits[0].name, "Gemini Models, weekly");
         assert_eq!(limits[0].remaining_percent, Some(92.0));
         assert_eq!(limits[0].resets_at, Some(1_797_101_941));
-        assert_eq!(limits[1].name, "Gemini Models: five hour");
+        assert_eq!(limits[1].name, "Gemini Models, five hour");
         assert_eq!(limits[2].resets_at, None, "1970 means no reset time");
 
         // The plain table reads the same.

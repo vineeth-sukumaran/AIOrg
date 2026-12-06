@@ -86,7 +86,7 @@ const chat: Chat = {
         },
         {
           speaker: "ProductOwner",
-          text: "Understood. Three questions before I propose features:\n\n1. Should notes work without an internet connection and sync later?\n2. Text only, or also images and files?\n3. Is this for you alone, or will others share notes with you?",
+          text: "Understood. Three questions before I propose features:\n\n1. Should notes work **without an internet connection** and sync later?\n2. Text only, or also images and files?\n3. Is this for you alone, or will others share notes with you?\n\n### What I assume so far\n- One account, signed in on both devices.\n- A note is saved the moment you stop typing, for example `Buy milk`.",
           at: now() - 860,
           tool: "ClaudeCode",
           usage: { input_tokens: 5200, output_tokens: 140, cached_input_tokens: 4100 },

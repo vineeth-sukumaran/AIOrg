@@ -42,7 +42,10 @@ export function limitText(limit: Limit): string {
     limit.remaining_percent === null
       ? "amount left not reported"
       : `${Math.round(limit.remaining_percent)}% left`;
-  const again = limit.resets_at ? `, starts again ${when(limit.resets_at)}` : "";
+  // While nothing is used, tools report a reset time that only moves along
+  // with the clock, so it says nothing.
+  const used = limit.remaining_percent === null || limit.remaining_percent < 100;
+  const again = limit.resets_at && used ? `, starts again ${when(limit.resets_at)}` : "";
   return `${limit.name}: ${left}${again}`;
 }
 

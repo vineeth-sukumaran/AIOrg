@@ -887,6 +887,50 @@ fieldset.plain > legend {
   max-width: var(--measure);
 }
 
+/* An answer written by a model: paragraphs, lists and code. */
+.answer {
+  max-width: var(--measure);
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.answer p {
+  max-width: none;
+}
+
+.answer .answer-heading {
+  font-weight: 600;
+  margin-top: var(--s2);
+}
+
+.answer > :first-child {
+  margin-top: 0;
+}
+
+.answer ol,
+.answer ul {
+  margin: 0;
+  padding-left: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.answer pre {
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  background: var(--line-soft);
+  border-radius: 3px;
+  overflow-x: auto;
+}
+
+.answer pre code {
+  background: transparent;
+  padding: 0;
+}
+
 .turn .used {
   font-size: 13px;
   color: var(--ink-soft);
