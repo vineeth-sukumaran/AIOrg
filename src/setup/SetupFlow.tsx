@@ -213,12 +213,32 @@ export function SetupFlow(props: {
     try {
       const saved = await (await api()).saveSetup(state);
       setProblems(saved.problems);
+      // The engine tidies what was typed for a service and gives it its
+      // short name; take that back.
+      setState((s) =>
+        JSON.stringify(s.services) === JSON.stringify(saved.state.services)
+          ? s
+          : { ...s, services: saved.state.services },
+      );
       return saved;
     } catch (e) {
       setError(errorText(e));
       return null;
     }
   };
+
+  // A service is saved as soon as it is added or removed, so that it can
+  // be tested right away.
+  const services = JSON.stringify(state.services);
+  const savedServices = useRef(services);
+  useEffect(() => {
+    if (savedServices.current === services) return;
+    savedServices.current = services;
+    void save();
+    // Saving reads the state as it is now; only a change to the services
+    // should start it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [services]);
 
   const go = async (to: number) => {
     setBusy(true);

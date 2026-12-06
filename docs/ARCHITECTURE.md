@@ -146,6 +146,29 @@ What a tool does not report is listed as not reported, never guessed. The
 answers of `codex app-server` and `claude auth status` include the account's
 e-mail address; the app does not read it.
 
+## Services without a tool of their own
+
+A service billed per use, a gateway or a model server on the PC has no
+command-line agent. A tool that can talk to any such service carries it;
+today that is Codex. The customer gives the service's address, its models
+and the name of the environment variable that holds its key. For a session
+the engine describes the service to Codex on the command line
+(`-c model_provider=…`, `-c model_providers.<id>.base_url=…`,
+`-c model_providers.<id>.env_key=…`), so the customer's own Codex settings
+are not changed, and Codex reads the key from the variable. The engine
+keeps and passes the variable's name. It looks at whether the variable
+exists, never at its value; the value is in the app's environment only
+because Codex inherits it from there.
+
+A service's model is kept wherever a model name is kept, as
+`<service id>::<model>`; `Engine::reach` turns that into the model's own
+name and the service's description when a session starts.
+
+Checked against Codex 0.167 on Windows on 6 December 2026 with a made-up
+service: an unknown provider is refused by name, a missing variable is
+reported by name, and with the variable set Codex tries the address. Not
+yet run against a real service.
+
 ## What the tools allow when they may write
 
 Checked by hand on Windows on 6 December 2026, in throwaway folders. The

@@ -38,8 +38,36 @@ export interface ProductOwnerChoice {
   model: string | null;
 }
 
+/** How an account is paid for. */
+export type Billing = "Local" | "Subscription" | "PrepaidCredits" | "PayPerUse";
+
+/** What a service charges for a million tokens. */
+export interface Price {
+  input_per_million: number;
+  output_per_million: number;
+  cached_input_per_million: number | null;
+  currency: string;
+  basis: "PriceList" | "Entered";
+}
+
+/**
+ * A model service the customer added that has no tool of its own. Codex
+ * reaches it. The app keeps the name of the variable with the key, never
+ * the key.
+ */
+export interface Service {
+  id: string;
+  name: string;
+  base_url: string;
+  key_variable: string | null;
+  models: string[];
+  billing: Billing;
+  price: Price | null;
+}
+
 export interface SetupState {
   plans: PlanSetup[];
+  services: Service[];
   repository: string | null;
   workspace: string | null;
   product_owner: ProductOwnerChoice | null;
@@ -326,6 +354,8 @@ export interface Api {
   newRepositoryLink(product: string): Promise<NewRepositoryLink>;
   checkRepository(address: string): Promise<RepositoryCheck>;
   probeTool(tool: ToolId, model: string | null): Promise<ProbeResult>;
+  /** Whether the variable holding a service's key exists for the app. */
+  keyVariableSet(variable: string): Promise<boolean>;
   /** Gives a model the entrance test. This runs one session of the tool. */
   entranceTest(tool: ToolId, model: string | null): Promise<TestResult>;
   entranceResults(): Promise<TestResult[]>;

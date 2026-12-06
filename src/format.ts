@@ -24,9 +24,17 @@ export function when(epochSeconds: number): string {
   });
 }
 
+/** "router::maker/big" becomes "maker/big (service router)". */
+export function modelText(model: string): string {
+  const at = model.indexOf("::");
+  return at > 0 ? `${model.slice(at + 2)} (service ${model.slice(0, at)})` : model;
+}
+
 export function toolAndModel(tool: ToolId | null, model: string | null): string {
   if (!tool) return "Not chosen";
-  return model ? `${TOOL_NAMES[tool]}, ${model}` : `${TOOL_NAMES[tool]}, default model`;
+  return model
+    ? `${TOOL_NAMES[tool]}, ${modelText(model)}`
+    : `${TOOL_NAMES[tool]}, default model`;
 }
 
 /** "https://github.com/owner/name.git" becomes "owner/name". */

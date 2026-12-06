@@ -17,6 +17,7 @@ const desktop: Api = {
   newRepositoryLink: (product) => invoke("new_repository_link", { product }),
   checkRepository: (url) => invoke("check_repository", { url }),
   probeTool: (tool, model) => invoke("probe_tool", { tool, model }),
+  keyVariableSet: (variable) => invoke("key_variable_set", { variable }),
   entranceTest: (tool, model) => invoke("entrance_test", { tool, model }),
   entranceResults: () => invoke("entrance_results"),
   openSignIn: (tool) => invoke("open_sign_in", { tool }),

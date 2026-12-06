@@ -6,6 +6,7 @@ import { count, limitText, plural, usageText } from "../format";
 import { RepositoryGuide } from "./RepositoryGuide";
 import { SignInGuide } from "./SignInGuide";
 import { EntranceTest } from "./EntranceTest";
+import { Services } from "./Services";
 import type { Found, StepProps } from "./SetupFlow";
 
 /** Step 1: subscriptions, repository and workspace folder. */
@@ -80,6 +81,8 @@ export function ConnectStep({
           </div>
         )}
       </section>
+
+      <Services services={state.services} onChange={(services) => change({ services })} />
 
       <section className="stack">
         <h2>Your product</h2>
@@ -336,6 +339,8 @@ export function OwnerStep({ state, found, change }: StepProps) {
   const owner = state.product_owner;
   const models = owner ? (found[owner.tool]?.result?.models ?? []) : [];
   const picked = models.find((m) => m.id === owner?.model);
+  // Services the customer added are reached through Codex.
+  const offered = owner?.tool === "Codex" ? state.services.filter((s) => s.id) : [];
 
   return (
     <>
@@ -385,7 +390,7 @@ export function OwnerStep({ state, found, change }: StepProps) {
         </div>
       )}
 
-      {owner && models.length > 0 && (
+      {owner && (models.length > 0 || offered.length > 0) && (
         <div className="field" style={{ maxWidth: 480 }}>
           <label htmlFor="owner-model">Model</label>
           <select
@@ -404,6 +409,15 @@ export function OwnerStep({ state, found, change }: StepProps) {
                 {m.name}
               </option>
             ))}
+            {offered.map((service) => (
+              <optgroup key={service.id} label={service.name}>
+                {service.models.map((m) => (
+                  <option key={m} value={`${service.id}::${m}`}>
+                    {m}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
           </select>
           <span className="hint">
             {picked?.description ??
@@ -412,7 +426,7 @@ export function OwnerStep({ state, found, change }: StepProps) {
         </div>
       )}
 
-      {owner && models.length === 0 && (
+      {owner && models.length === 0 && offered.length === 0 && (
         <div className="field" style={{ maxWidth: 480 }}>
           <label htmlFor="owner-model">Model</label>
           <input

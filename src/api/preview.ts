@@ -74,6 +74,7 @@ let setup: SetupState = {
     share_percent: 50,
     preferred: ready && t.id === "Codex",
   })),
+  services: [],
   repository: ready ? "https://github.com/sample/product" : null,
   workspace: ready ? "/home/sample/product" : null,
   product_owner: ready ? { tool: "ClaudeCode", model: null } : null,
@@ -405,6 +406,7 @@ export const preview: Api = {
     return structuredClone(result);
   },
   entranceResults: async () => structuredClone(tested),
+  keyVariableSet: async () => true,
   probeTool: async (tool) => {
     await wait(900);
     const info = tools.find((t) => t.id === tool);

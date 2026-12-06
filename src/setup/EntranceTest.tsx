@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { api, errorText, TOOL_NAMES } from "../api";
 import type { TestResult, ToolId } from "../api";
-import { usageText } from "../format";
+import { modelText, usageText } from "../format";
 
 /** Starts a sentence the engine wrote in lower case with a capital. */
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -24,7 +24,9 @@ export function EntranceTest(props: { tool: ToolId; model: string | null }) {
   }, []);
 
   const result = results.find((r) => r.tool === props.tool && r.model === props.model);
-  const name = props.model ?? `${TOOL_NAMES[props.tool]}'s own choice of model`;
+  const name = props.model
+    ? modelText(props.model)
+    : `${TOOL_NAMES[props.tool]}'s own choice of model`;
 
   const run = async () => {
     setRunning(true);

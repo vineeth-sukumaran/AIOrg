@@ -9,7 +9,7 @@ industry's standard.
 
 Private and proprietary. See `LICENSE`.
 
-## What version 0.4 does
+## What version 0.5 does
 
 - Installs as a normal desktop app on Windows and Linux.
 - Setup in four steps:
@@ -21,6 +21,11 @@ Private and proprietary. See `LICENSE`.
      product's repository the app guides you: it opens GitHub's own page
      with the name filled in to create a private one, or takes the address
      of one you have, then checks that Git can reach it.
+     A model service with no tool of its own (billed for what is used, a
+     gateway, a model server on the PC) can be added by its address, the
+     name of the variable that holds its key, and its models. Codex
+     reaches it. The key stays in that variable; the app keeps only the
+     variable's name. Each model can be sent a test message.
   2. **Discover.** Asks each chosen tool about itself and shows what it
      reports: whether it is signed in, your plan, its models, how much of
      the plan is left and any prepaid credits. Nothing is typed in, and
@@ -59,11 +64,15 @@ app. The app says so on the screens concerned.
 
 - Recruiting seats by interview, and the register of which model fits which
   job. Recruited seats have no model and no work yet.
-- Accounts beyond the three tools above. The plan is to use every account a
-  customer has (other vendors' tools, services billed per use through an
-  agent tool that holds the key, local models), each described by a tested
-  profile, and to choose per seat by cost. The cost rule is in the engine;
-  the profiles and the entrance test for the first model are not.
+- Other makers' command-line tools. The plan is a profile per tool, written
+  with the help of the first model from the tool's own help text and
+  accepted only after fixed checks by the app.
+- Choosing per seat by cost. The cost rule is in the engine; the costs are
+  not yet shown or used, and what a session through a service used is
+  still counted under Codex.
+- Finding the strongest model: a web search for each maker's flagship and
+  a blind comparison between makers. Today the customer chooses among the
+  models that pass the entrance test.
 - Acting on the industry proposal: the extra roles and extra records are
   written down but not recruited or produced. The proposal comes from the
   product owner's model, not from someone who knows the standard, and the

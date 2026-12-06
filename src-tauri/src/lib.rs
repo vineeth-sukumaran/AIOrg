@@ -110,6 +110,12 @@ async fn entrance_results(
 }
 
 #[tauri::command]
+async fn key_variable_set(engine: State<'_, Shared>, variable: String) -> CommandResult<bool> {
+    let engine = engine.inner().clone();
+    off_thread(move || Ok(engine.key_variable_set(&variable))).await
+}
+
+#[tauri::command]
 async fn probe_tool(
     engine: State<'_, Shared>,
     tool: ToolId,
@@ -215,6 +221,7 @@ pub fn run() {
             new_repository_link,
             check_repository,
             probe_tool,
+            key_variable_set,
             entrance_test,
             entrance_results,
             open_sign_in,
