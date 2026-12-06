@@ -97,6 +97,7 @@ let setup: SetupState = {
     preferred: ready && t.id === "Codex",
   })),
   services: [],
+  profiles: [],
   repository: ready ? "https://github.com/sample/product" : null,
   workspace: ready ? "/home/sample/product" : null,
   product_owner: ready ? { tool: "ClaudeCode", model: null } : null,
@@ -195,6 +196,7 @@ const sessions: Record<ToolId, number> = {
   Codex: 0,
   Antigravity: 0,
   OpenCode: 0,
+  Other: 0,
 };
 
 function problems(s: SetupState): string[] {
@@ -453,6 +455,23 @@ export const preview: Api = {
     return structuredClone(compared);
   },
   strongest: async () => structuredClone(compared),
+  profilePropose: async (command) => {
+    await wait(1500);
+    return {
+      id: command.toLowerCase().replace(/[^a-z0-9]+/g, "_") || "tool",
+      name: command,
+      command,
+      args: ["run", "--format", "json"],
+      model_args: ["--model", "{model}"],
+      prompt: "Stdin",
+      output: { Json: { answer: "result" } },
+      models: [],
+    };
+  },
+  profileCheck: async () => {
+    await wait(900);
+    return { tool: "Other", answered: true, message: "READY", model: null, usage: { input_tokens: 0, output_tokens: 0, cached_input_tokens: 0 } };
+  },
   keyState: async () => ({ in_app: true, saved: true }),
   openKeyEntry: async () => ({ steps: "A window opens. Paste the key there and press Enter." }),
   openInstall: async (tool) => ({

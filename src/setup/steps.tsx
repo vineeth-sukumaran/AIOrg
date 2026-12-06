@@ -7,6 +7,7 @@ import { RepositoryGuide } from "./RepositoryGuide";
 import { SignInGuide } from "./SignInGuide";
 import { EntranceTest } from "./EntranceTest";
 import { Strongest } from "./Strongest";
+import { OtherTools } from "./OtherTools";
 import { Services } from "./Services";
 import type { Found, StepProps } from "./SetupFlow";
 
@@ -386,6 +387,11 @@ export function OwnerStep({ state, found, change }: StepProps) {
   const chosen = state.plans.filter((p) => p.enabled);
   const owner = state.product_owner;
   const models = owner ? (found[owner.tool]?.result?.models ?? []) : [];
+  // A tool added through a profile is named with the model.
+  const ownerProfile =
+    owner?.tool === "Other"
+      ? state.profiles.find((p) => p.id === (owner.model ?? "").split("::")[0])
+      : undefined;
   const picked = models.find((m) => m.id === owner?.model);
   // Services the customer added are reached through Codex or OpenCode.
   const offered =
@@ -436,10 +442,43 @@ export function OwnerStep({ state, found, change }: StepProps) {
               </label>
             );
           })}
+          {state.profiles.map((p) => (
+            <label className="choice" key={p.id} style={{ cursor: "pointer" }}>
+              <input
+                type="radio"
+                name="owner-tool"
+                checked={ownerProfile?.id === p.id}
+                onChange={() => change({ product_owner: { tool: "Other", model: p.id } })}
+              />
+              <div className="stack tight">
+                <span className="name">{p.name}</span>
+                <span className="soft small">A tool you added.</span>
+              </div>
+            </label>
+          ))}
         </div>
       )}
 
-      {owner && (models.length > 0 || offered.length > 0) && (
+      {ownerProfile && ownerProfile.models.length > 0 && (
+        <div className="field" style={{ maxWidth: 480 }}>
+          <label htmlFor="owner-model">Model</label>
+          <select
+            id="owner-model"
+            className="input"
+            value={owner?.model ?? ownerProfile.id}
+            onChange={(e) => change({ product_owner: { tool: "Other", model: e.target.value } })}
+          >
+            <option value={ownerProfile.id}>The tool's own choice</option>
+            {ownerProfile.models.map((m) => (
+              <option key={m} value={`${ownerProfile.id}::${m}`}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {owner && owner.tool !== "Other" && (models.length > 0 || offered.length > 0) && (
         <div className="field" style={{ maxWidth: 480 }}>
           <label htmlFor="owner-model">Model</label>
           <select
@@ -475,7 +514,7 @@ export function OwnerStep({ state, found, change }: StepProps) {
         </div>
       )}
 
-      {owner && models.length === 0 && offered.length === 0 && (
+      {owner && owner.tool !== "Other" && models.length === 0 && offered.length === 0 && (
         <div className="field" style={{ maxWidth: 480 }}>
           <label htmlFor="owner-model">Model</label>
           <input
@@ -507,6 +546,13 @@ export function OwnerStep({ state, found, change }: StepProps) {
           tool={owner.tool}
           model={owner.model}
           onChoose={(tool, model) => change({ product_owner: { tool, model } })}
+        />
+      )}
+      {owner && (
+        <OtherTools
+          profiles={state.profiles}
+          reader={owner}
+          onChange={(profiles) => change({ profiles })}
         />
       )}
     </>

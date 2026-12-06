@@ -43,6 +43,8 @@ nothing in this repository depends on it.
 | `time` | Writes times for records. |
 | `rolecards` | The minimal starter role card. The real ones are not in this repository. |
 | `interview` | The starter entrance test for the product owner's model: fixed tasks with known answers, scored by code. The real interview bank is not in this repository. |
+| `frontier` | The search for the strongest model: a tested model searches the web for each maker's strongest model among those the tools offer, the engine keeps only models the tools really list, and the contenders answer one freshly written task that is marked with their names hidden. |
+| `profile` | How to run a command-line tool the app has no built-in knowledge of: a tested model proposes it from the tool's help text, the engine refuses options that switch safety checks off, and the customer tests and accepts it. Run by `tools::other`. |
 | `tools` | Finding vendor tools, and one connector per tool that runs sessions and asks the tool about its plan, models and limits. |
 | `github` | Guides the customer to the product's repository: builds the link to GitHub's own "new repository" page, reads the address they paste, and checks that Git can reach it. Creates nothing and handles no login. |
 | `store` | Saves each kind of data as one JSON file, replaced whole on every save. |

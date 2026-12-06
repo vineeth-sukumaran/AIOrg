@@ -9,7 +9,7 @@ industry's standard.
 
 Private and proprietary. See `LICENSE`.
 
-## What version 0.6 does
+## What version 0.7 does
 
 - Installs as a normal desktop app on Windows and Linux.
 - Setup in four steps:
@@ -28,7 +28,9 @@ Private and proprietary. See `LICENSE`.
      Codex and the open-source OpenCode, so that services do not depend on
      one tool. The key stays in its variable; the app keeps only the
      variable's name. Each model can be sent a test message through either
-     tool.
+     tool. A missing tool has an Install button that runs its maker's own
+     command in a window, and a missing key has a button that opens a
+     window to enter it (Windows; on Linux the app says how to set it).
   2. **Discover.** Asks each chosen tool about itself and shows what it
      reports: whether it is signed in, your plan, its models, how much of
      the plan is left and any prepaid credits. Nothing is typed in, and
@@ -36,8 +38,14 @@ Private and proprietary. See `LICENSE`.
   3. **Product owner.** You choose the tool and model for the product owner.
      The model then takes a short entrance test that the app sets and
      scores itself; setup cannot finish without a pass. The test turns away
-     models that cannot follow a strict form or keep to what was asked. It
-     does not yet rank strong models against each other.
+     models that cannot follow a strict form or keep to what was asked.
+     The chosen model can then search the web for each maker's strongest
+     model among those your tools offer and compare them blind: they
+     answer one task, and the answers are marked without the marker
+     knowing whose they are. You see the sources and the marks and choose.
+     The same step connects a command-line tool the app does not know: the
+     chosen model reads the tool's help text and proposes how to run it,
+     and you test and accept it.
   4. **Reserve.** You set how much of each subscription AIOrg may use.
 - A conversation with the product owner, run through Claude Code, Codex or
   Antigravity with your own sign-in.
@@ -67,15 +75,14 @@ app. The app says so on the screens concerned.
 
 - Recruiting seats by interview, and the register of which model fits which
   job. Recruited seats have no model and no work yet.
-- Other makers' command-line tools. The plan is a profile per tool, written
-  with the help of the first model from the tool's own help text and
-  accepted only after fixed checks by the app.
+- More for tools added through a profile: they run read-only in the app's
+  own folder, their use is not counted, and the app does not yet check
+  that they leave files alone.
 - Choosing per seat by cost. The cost rule is in the engine; the costs are
   not yet shown or used, and what a session through a service used is
   still counted under Codex.
-- Finding the strongest model: a web search for each maker's flagship and
-  a blind comparison between makers. Today the customer chooses among the
-  models that pass the entrance test.
+- A larger sample for the strongest-model comparison (it is one task and
+  one marker), and cost as part of the choice.
 - Acting on the industry proposal: the extra roles and extra records are
   written down but not recruited or produced. The proposal comes from the
   product owner's model, not from someone who knows the standard, and the

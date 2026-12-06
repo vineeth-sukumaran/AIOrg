@@ -102,6 +102,26 @@ async fn entrance_test(
 }
 
 #[tauri::command]
+async fn profile_propose(
+    engine: State<'_, Shared>,
+    command: String,
+    tool: ToolId,
+    model: Option<String>,
+) -> CommandResult<aiorg_engine::profile::Profile> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.profile_propose(&command, tool, model)).await
+}
+
+#[tauri::command]
+async fn profile_check(
+    engine: State<'_, Shared>,
+    profile: aiorg_engine::profile::Profile,
+) -> CommandResult<ProbeResult> {
+    let engine = engine.inner().clone();
+    off_thread(move || engine.profile_check(profile)).await
+}
+
+#[tauri::command]
 async fn find_strongest(
     engine: State<'_, Shared>,
     tool: ToolId,
@@ -266,6 +286,8 @@ pub fn run() {
             open_install,
             entrance_test,
             entrance_results,
+            profile_propose,
+            profile_check,
             find_strongest,
             strongest,
             open_sign_in,

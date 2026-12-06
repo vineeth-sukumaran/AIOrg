@@ -159,6 +159,9 @@ pub struct SetupState {
     /// Model services the customer added, reached through a tool.
     #[serde(default)]
     pub services: Vec<Service>,
+    /// Command-line tools the customer added through a profile.
+    #[serde(default)]
+    pub profiles: Vec<crate::profile::Profile>,
     /// The GitHub repository that holds the product's baseline.
     pub repository: Option<String>,
     /// The one folder on this PC where agents may work.
@@ -173,6 +176,7 @@ impl Default for SetupState {
         SetupState {
             plans: ToolId::ALL.into_iter().map(PlanSetup::new).collect(),
             services: Vec::new(),
+            profiles: Vec::new(),
             repository: None,
             workspace: None,
             product_owner: None,
@@ -260,7 +264,16 @@ impl SetupState {
         match &self.product_owner {
             None => problems.push("Choose the tool for the product owner.".to_string()),
             Some(choice) => {
-                if !self.plan(choice.tool).is_some_and(|p| p.enabled) {
+                if choice.tool == ToolId::Other {
+                    let named = choice.model.as_deref().unwrap_or_default();
+                    let id = crate::tools::split_via(named).0.unwrap_or(named);
+                    if !self.profiles.iter().any(|p| p.id == id) {
+                        problems.push(
+                            "The product owner uses a tool that is no longer among the tools you added."
+                                .to_string(),
+                        );
+                    }
+                } else if !self.plan(choice.tool).is_some_and(|p| p.enabled) {
                     problems.push(format!(
                         "The product owner uses {}, which is not among the chosen subscriptions.",
                         choice.tool.name()

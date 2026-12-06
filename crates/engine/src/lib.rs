@@ -19,6 +19,7 @@ pub mod interview;
 pub mod knowledge;
 pub mod lifecycle;
 pub mod plan;
+pub mod profile;
 pub mod repo;
 pub mod rolecards;
 pub mod scheduler;

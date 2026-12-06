@@ -26,6 +26,7 @@ fn probe(tool: ToolId) {
         model: None,
         write_access: false,
         service: None,
+        profile: None,
         timeout: Duration::from_secs(180),
     };
     let result = connector(tool).unwrap().run(&request).unwrap();
@@ -119,6 +120,7 @@ fn real_carriers_reach_a_service() {
                 base_url: url.clone(),
                 key_variable: key_variable.clone(),
             }),
+            profile: None,
             timeout: Duration::from_secs(120),
         };
         let result = connector(tool).unwrap().run(&request);

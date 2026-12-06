@@ -1,7 +1,11 @@
 // The data the engine sends to the window. Field names match the Rust
 // types in crates/engine exactly; keep the two in step.
 
-export type ToolId = "ClaudeCode" | "Codex" | "Antigravity" | "OpenCode";
+/**
+ * "Other" is a tool the app knows only through a profile the customer
+ * accepted; which one is named with the model.
+ */
+export type ToolId = "ClaudeCode" | "Codex" | "Antigravity" | "OpenCode" | "Other";
 
 /** The tools that can reach a model service the customer added. */
 export const CARRIERS: ToolId[] = ["Codex", "OpenCode"];
@@ -85,9 +89,28 @@ export interface Service {
   price: Price | null;
 }
 
+/** Where the answer is in what a profile tool prints. */
+export type ProfileOutput =
+  | "Text"
+  | { Json: { answer: string } }
+  | { JsonLines: { field: string | null; value: string | null; answer: string } };
+
+/** How to run a command-line tool the app has no built-in knowledge of. */
+export interface Profile {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  model_args: string[];
+  prompt: "Stdin" | "Argument";
+  output: ProfileOutput;
+  models: string[];
+}
+
 export interface SetupState {
   plans: PlanSetup[];
   services: Service[];
+  profiles: Profile[];
   repository: string | null;
   workspace: string | null;
   product_owner: ProductOwnerChoice | null;
@@ -417,6 +440,10 @@ export interface Api {
    * This runs several sessions and can take many minutes.
    */
   findStrongest(tool: ToolId, model: string | null): Promise<Comparison>;
+  /** Has a tested model work out a tool's profile from its help text. */
+  profilePropose(command: string, tool: ToolId, model: string | null): Promise<Profile>;
+  /** Runs a profile once with a short test message. */
+  profileCheck(profile: Profile): Promise<ProbeResult>;
   strongest(): Promise<Comparison | null>;
   /** Opens a window that runs the tool's own sign-in. */
   openSignIn(tool: ToolId): Promise<SignIn>;
@@ -442,4 +469,5 @@ export const TOOL_NAMES: Record<ToolId, string> = {
   Codex: "Codex",
   Antigravity: "Antigravity",
   OpenCode: "OpenCode",
+  Other: "Another tool",
 };

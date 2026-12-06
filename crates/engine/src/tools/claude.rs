@@ -229,6 +229,7 @@ mod tests {
             model: model.map(str::to_string),
             write_access,
             service: None,
+            profile: None,
             timeout: Duration::from_secs(5),
         }
     }

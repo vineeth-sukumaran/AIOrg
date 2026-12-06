@@ -227,9 +227,9 @@ export function SetupFlow(props: {
     }
   };
 
-  // A service is saved as soon as it is added or removed, so that it can
-  // be tested right away.
-  const services = JSON.stringify(state.services);
+  // A service or an added tool is saved as soon as it is added or removed,
+  // so that it can be tested and chosen right away.
+  const services = JSON.stringify([state.services, state.profiles]);
   const savedServices = useRef(services);
   useEffect(() => {
     if (savedServices.current === services) return;

@@ -9,6 +9,7 @@ pub mod claude;
 pub mod codex;
 pub mod discovery;
 pub mod opencode;
+pub mod other;
 pub mod process;
 pub mod signin;
 
@@ -28,6 +29,10 @@ pub enum ToolId {
     Codex,
     Antigravity,
     OpenCode,
+    /// A tool the app knows only through a profile the customer accepted.
+    /// Which one is named with the model: `<profile id>` or
+    /// `<profile id>::<model>`.
+    Other,
 }
 
 impl ToolId {
@@ -48,6 +53,7 @@ impl ToolId {
             ToolId::Codex => "Codex",
             ToolId::Antigravity => "Antigravity",
             ToolId::OpenCode => "OpenCode",
+            ToolId::Other => "Another tool",
         }
     }
 
@@ -58,6 +64,7 @@ impl ToolId {
             ToolId::Codex => "OpenAI, on your ChatGPT plan",
             ToolId::Antigravity => "Google, for Gemini models",
             ToolId::OpenCode => "open source, for the services you add",
+            ToolId::Other => "a tool you added",
         }
     }
 
@@ -68,6 +75,7 @@ impl ToolId {
             ToolId::Codex => "codex",
             ToolId::Antigravity => "agy",
             ToolId::OpenCode => "opencode",
+            ToolId::Other => "",
         }
     }
 
@@ -84,6 +92,7 @@ impl ToolId {
             ToolId::OpenCode => {
                 "Install OpenCode, for example with: npm install -g opencode-ai. It needs no account."
             }
+            ToolId::Other => "Add the tool on the product owner step.",
         }
     }
 }
@@ -121,6 +130,9 @@ pub struct ToolInfo {
 /// Finds a tool's program: first on the PATH, then in the places vendors
 /// install it without adding it to the PATH.
 pub fn find(id: ToolId) -> Option<Located> {
+    if id == ToolId::Other {
+        return None;
+    }
     if let Ok(path) = which::which(id.command()) {
         return Some(Located {
             path,
@@ -168,6 +180,7 @@ pub(crate) fn find_in_known_places(id: ToolId, home: &Path) -> Option<Located> {
     };
 
     match id {
+        ToolId::Other => None,
         ToolId::ClaudeCode => first(vec![(
             home.join(".local").join("bin").join(program_file("claude")),
             "in your user folder",
@@ -335,6 +348,8 @@ pub struct SessionRequest {
     /// Set when the model belongs to a service the customer added, which
     /// the tool reaches on their behalf.
     pub service: Option<ServiceAccess>,
+    /// How to run the tool, for a tool known only through a profile.
+    pub profile: Option<crate::profile::Profile>,
     pub timeout: Duration,
 }
 
@@ -427,6 +442,7 @@ pub fn connector(id: ToolId) -> Result<Box<dyn Connector>> {
         ToolId::Codex => Box::new(codex::Codex::locate()?),
         ToolId::Antigravity => Box::new(antigravity::Antigravity::locate()?),
         ToolId::OpenCode => Box::new(opencode::OpenCode::locate()?),
+        ToolId::Other => Box::new(other::Other),
     })
 }
 
@@ -599,6 +615,7 @@ mod tests {
             model: None,
             write_access: false,
             service: None,
+            profile: None,
             timeout: Duration::from_secs(1),
         };
         assert_eq!(request.prompt_with_role_card(), "hello");

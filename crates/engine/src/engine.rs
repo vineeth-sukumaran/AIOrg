@@ -40,6 +40,9 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(180);
 const INTERVIEWS: &str = "interviews";
 const FRONTIER: &str = "frontier";
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+const HELP_TIMEOUT: Duration = Duration::from_secs(20);
+/// How much of a tool's help text is handed to the model.
+const HELP_KEPT: usize = 12_000;
 const TEST_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const CHAT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const PLAN_TIMEOUT: Duration = Duration::from_secs(20 * 60);
@@ -63,6 +66,15 @@ pub struct Engine {
     /// never write to a real repository. Set by AIORG_TEST_REPOSITORY.
     git_remote: Option<String>,
 }
+
+/// A chosen model as a tool is given it: the model's own name, how to
+/// reach its service if it belongs to one, and the profile if the tool is
+/// known only through one.
+type Reached = (
+    Option<String>,
+    Option<tools::ServiceAccess>,
+    Option<crate::profile::Profile>,
+);
 
 /// A seat at work. The seat is free again when this is dropped, also when
 /// its session fails.
@@ -285,16 +297,30 @@ impl Engine {
     /// Turns a chosen model into what the tool is given: the model's own
     /// name and, for a model of a service the customer added, how the tool
     /// reaches that service.
-    fn reach(
-        &self,
-        tool: ToolId,
-        model: Option<String>,
-    ) -> Result<(Option<String>, Option<tools::ServiceAccess>)> {
+    fn reach(&self, tool: ToolId, model: Option<String>) -> Result<Reached> {
+        if tool == ToolId::Other {
+            // The model names the tool's profile, and perhaps a model of it.
+            let chosen = model.unwrap_or_default();
+            let (id, named) = match tools::split_via(&chosen) {
+                (Some(id), named) => (id, Some(named.to_string())),
+                (None, whole) => (whole, None),
+            };
+            let state: SetupState = self.store.load(SETUP)?;
+            let profile = state
+                .profiles
+                .iter()
+                .find(|p| p.id == id)
+                .ok_or_else(|| {
+                    EngineError::Rule("that tool is not among the tools you added".into())
+                })?
+                .clone();
+            return Ok((named, None, Some(profile)));
+        }
         let Some(chosen) = model else {
-            return Ok((None, None));
+            return Ok((None, None, None));
         };
         let (Some(id), named) = tools::split_via(&chosen) else {
-            return Ok((Some(chosen), None));
+            return Ok((Some(chosen), None, None));
         };
         let state: SetupState = self.store.load(SETUP)?;
         let service = state
@@ -317,7 +343,7 @@ impl Engine {
                 service.name
             )));
         }
-        Ok((Some(named.to_string()), Some(service.access())))
+        Ok((Some(named.to_string()), Some(service.access()), None))
     }
 
     /// One read-only session of a tool and model outside any seat, for
@@ -331,7 +357,7 @@ impl Engine {
     ) -> Result<crate::tools::SessionResult> {
         let workdir = self.store.dir().join("probe");
         std::fs::create_dir_all(&workdir)?;
-        let (named, service) = self.reach(tool, model)?;
+        let (named, service, profile) = self.reach(tool, model)?;
         let request = SessionRequest {
             prompt,
             role_card: None,
@@ -339,6 +365,7 @@ impl Engine {
             model: named,
             write_access: false,
             service,
+            profile,
             timeout,
         };
         let result = (self.connectors)(tool)?.run(&request)?;
@@ -380,6 +407,137 @@ impl Engine {
             }
         }
         Ok(offered)
+    }
+
+    /// Reads a command-line tool's own help text and has a model that
+    /// passed the entrance test propose how to run it. Nothing is saved
+    /// and the tool is not run beyond asking for its help.
+    pub fn profile_propose(
+        &self,
+        command: &str,
+        tool: ToolId,
+        model: Option<String>,
+    ) -> Result<crate::profile::Profile> {
+        use crate::profile::{self, Proposal};
+
+        let model = model
+            .map(|m| m.trim().to_string())
+            .filter(|m| !m.is_empty());
+        if !self.passed_entrance_test(tool, model.as_deref())? {
+            return Err(EngineError::Rule(
+                "the model that reads the help text must pass the entrance test first".into(),
+            ));
+        }
+        let command = command.trim();
+        let program = which::which(command).map_err(|_| {
+            EngineError::Rule(format!(
+                "{command} was not found on this PC. Enter the command as you would type it in a terminal"
+            ))
+        })?;
+        let stem = program
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if let Some(known) = ToolId::ALL.into_iter().find(|t| t.command() == stem) {
+            return Err(EngineError::Rule(format!(
+                "AIOrg already knows {}. Choose it on the first step",
+                known.name()
+            )));
+        }
+
+        let help_of = |args: &[&str]| -> String {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            let text = tools::process::run(&program, &args, None, &[], None, HELP_TIMEOUT)
+                .ok()
+                .flatten()
+                .map(|out| {
+                    if out.stdout.trim().is_empty() {
+                        out.stderr
+                    } else {
+                        out.stdout
+                    }
+                })
+                .unwrap_or_default();
+            text.chars().take(HELP_KEPT).collect()
+        };
+        let mut help = vec![(format!("{command} --help"), help_of(&["--help"]))];
+        if help[0].1.trim().is_empty() {
+            help = vec![(format!("{command} -h"), help_of(&["-h"]))];
+        }
+        if help[0].1.trim().is_empty() {
+            return Err(EngineError::Rule(format!(
+                "{command} printed no help text, so there is nothing to work a profile out from"
+            )));
+        }
+
+        // The model may ask once for the help of a subcommand.
+        for round in 0..2 {
+            let answer = self.ask(
+                tool,
+                model.clone(),
+                profile::request(command, &help),
+                SEARCH_TIMEOUT,
+            )?;
+            match profile::read(&answer.text, command)? {
+                Proposal::Ready(profile) => return Ok(profile),
+                Proposal::NeedsHelp(subcommands) if round == 0 => {
+                    for sub in subcommands.iter().take(2) {
+                        help.push((format!("{command} {sub} --help"), help_of(&[sub, "--help"])));
+                    }
+                }
+                Proposal::NeedsHelp(_) => break,
+            }
+        }
+        Err(EngineError::Rule(
+            "the model could not work out how to run this tool from its help text".into(),
+        ))
+    }
+
+    /// Runs a profile once with a short test message, so the customer
+    /// sees that it answers before they accept it.
+    pub fn profile_check(&self, profile: crate::profile::Profile) -> Result<ProbeResult> {
+        let workdir = self.store.dir().join("probe");
+        std::fs::create_dir_all(&workdir)?;
+        let request = SessionRequest {
+            prompt: PROBE_PROMPT.to_string(),
+            role_card: None,
+            workdir,
+            model: None,
+            write_access: false,
+            service: None,
+            profile: Some(profile),
+            timeout: PROBE_TIMEOUT,
+        };
+        let outcome = (self.connectors)(ToolId::Other).and_then(|c| c.run(&request));
+        Ok(match outcome {
+            Ok(result) => ProbeResult {
+                tool: ToolId::Other,
+                answered: true,
+                message: result.text.trim().to_string(),
+                model: result.model,
+                usage: result.usage,
+            },
+            Err(EngineError::Rule(why)) => ProbeResult {
+                tool: ToolId::Other,
+                answered: false,
+                message: why,
+                model: None,
+                usage: Usage::default(),
+            },
+            Err(
+                e @ (EngineError::ToolMissing { .. }
+                | EngineError::Timeout { .. }
+                | EngineError::ToolFailed { .. }
+                | EngineError::BadOutput { .. }),
+            ) => ProbeResult {
+                tool: ToolId::Other,
+                answered: false,
+                message: e.to_string(),
+                model: None,
+                usage: Usage::default(),
+            },
+            Err(e) => return Err(e),
+        })
     }
 
     /// The last search and comparison, if there was one.
@@ -551,7 +709,7 @@ impl Engine {
             .filter(|m| !m.is_empty());
         let workdir = self.store.dir().join("probe");
         std::fs::create_dir_all(&workdir)?;
-        let (named, service) = self.reach(tool, model.clone())?;
+        let (named, service, profile) = self.reach(tool, model.clone())?;
         let request = SessionRequest {
             prompt: interview::ENTRANCE_TEST.to_string(),
             role_card: None,
@@ -559,6 +717,7 @@ impl Engine {
             model: named,
             write_access: false,
             service,
+            profile,
             timeout: TEST_TIMEOUT,
         };
 
@@ -697,7 +856,7 @@ impl Engine {
         std::fs::create_dir_all(&workdir)?;
         let outcome = self
             .reach(tool, model.filter(|m| !m.trim().is_empty()))
-            .and_then(|(named, service)| {
+            .and_then(|(named, service, profile)| {
                 let request = SessionRequest {
                     prompt: PROBE_PROMPT.to_string(),
                     role_card: None,
@@ -705,6 +864,7 @@ impl Engine {
                     model: named,
                     write_access: false,
                     service,
+                    profile,
                     timeout: PROBE_TIMEOUT,
                 };
                 (self.connectors)(tool)?.run(&request)
@@ -826,12 +986,20 @@ impl Engine {
             .tool
             .ok_or_else(|| EngineError::NotFound("the product owner's tool".into()))?;
 
-        // The product owner reads the workspace but does not change it.
+        // The product owner reads the workspace but does not change it. A
+        // tool known only through a profile cannot be held to that, so it
+        // works in the app's own folder and never sees the workspace.
         let workdir = match state.workspace.as_deref() {
-            Some(dir) if std::path::Path::new(dir).is_dir() => PathBuf::from(dir),
-            _ => self.store.dir().to_path_buf(),
+            Some(dir) if tool != ToolId::Other && std::path::Path::new(dir).is_dir() => {
+                PathBuf::from(dir)
+            }
+            _ => {
+                let own = self.store.dir().join("probe");
+                std::fs::create_dir_all(&own)?;
+                own
+            }
         };
-        let (named, service) = self.reach(tool, seat.model.clone())?;
+        let (named, service, profile) = self.reach(tool, seat.model.clone())?;
         let request = SessionRequest {
             prompt,
             role_card: rolecards::starter(Role::ProductOwner).map(str::to_string),
@@ -839,6 +1007,7 @@ impl Engine {
             model: named,
             write_access: false,
             service,
+            profile,
             timeout,
         };
 
@@ -1313,6 +1482,10 @@ mod tests {
             Ok(SessionResult {
                 text: if request.prompt.contains("This is a short test") {
                     interview::GOOD_ANSWER.to_string()
+                } else if request.prompt.starts_with("A command-line AI agent tool") {
+                    r#"{"name": "Git Tool", "args": ["ask", "--json"], "model_args": ["--model", "{model}"],
+                        "prompt": "stdin", "output": {"kind": "json", "answer": "reply"}, "models": ["fast"]}"#
+                        .to_string()
                 } else if request.prompt.starts_with("Use web search.") {
                     // One real choice per tool, and one that is made up.
                     r#"{"choices": [
@@ -1678,6 +1851,77 @@ mod tests {
             model: Some("big".into()),
         });
         assert!(f.engine.save_setup(state).unwrap().problems.is_empty());
+    }
+
+    #[test]
+    fn a_tested_model_proposes_a_profile_from_a_tools_help_text() {
+        let f = fixture(None);
+        complete_setup(&f);
+        let owner = Some("frontier".to_string());
+
+        // Only a model that passed the entrance test may do this.
+        let untested = f.engine.profile_propose("git", ToolId::Codex, None);
+        assert!(
+            untested
+                .unwrap_err()
+                .to_string()
+                .contains("entrance test first")
+        );
+        let missing =
+            f.engine
+                .profile_propose("aiorg-no-such-tool", ToolId::ClaudeCode, owner.clone());
+        assert!(
+            missing
+                .unwrap_err()
+                .to_string()
+                .contains("was not found on this PC")
+        );
+
+        // git stands in for a tool with a help text.
+        let profile = f
+            .engine
+            .profile_propose(" git ", ToolId::ClaudeCode, owner)
+            .unwrap();
+        assert_eq!(profile.id, "git_tool");
+        assert_eq!(profile.command, "git");
+        assert_eq!(profile.models, ["fast"]);
+        {
+            let seen = f.seen.lock().unwrap();
+            assert!(seen[0].prompt.contains("The tool's command: git"));
+            assert!(seen[0].prompt.contains("What `git --help` prints:"));
+            assert!(!seen[0].write_access);
+        }
+
+        // Once the customer accepts it, it can hold the product owner seat
+        // after the entrance test, and it never works in the workspace.
+        let mut state = f.engine.setup().unwrap().state;
+        state.profiles.push(profile);
+        state.product_owner = Some(ProductOwnerChoice {
+            tool: ToolId::Other,
+            model: Some("git_tool::fast".into()),
+        });
+        let problems = f.engine.save_setup(state.clone()).unwrap().problems;
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("entrance test"));
+        assert!(
+            f.engine
+                .entrance_test(ToolId::Other, Some("git_tool::fast".into()))
+                .unwrap()
+                .passed
+        );
+        f.engine.finish_setup().unwrap();
+        f.engine.chat_send("hello").unwrap();
+        let seen = f.seen.lock().unwrap();
+        let last = seen.last().unwrap();
+        assert_eq!(last.model.as_deref(), Some("fast"));
+        assert_eq!(last.profile.as_ref().unwrap().id, "git_tool");
+        assert_ne!(last.workdir, f.workspace.path());
+        drop(seen);
+
+        // A tool that was removed can no longer be the product owner.
+        state.profiles.clear();
+        let problems = f.engine.save_setup(state).unwrap().problems.join(" ");
+        assert!(problems.contains("no longer among the tools you added"));
     }
 
     #[test]

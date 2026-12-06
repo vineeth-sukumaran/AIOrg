@@ -32,6 +32,13 @@ export function modelText(model: string): string {
 
 export function toolAndModel(tool: ToolId | null, model: string | null): string {
   if (!tool) return "Not chosen";
+  if (tool === "Other") {
+    // The model names the tool that was added, and perhaps a model of it.
+    const at = (model ?? "").indexOf("::");
+    return at > 0
+      ? `${(model ?? "").slice(0, at)}, ${(model ?? "").slice(at + 2)}`
+      : `${model ?? "A tool you added"}, default model`;
+  }
   return model
     ? `${TOOL_NAMES[tool]}, ${modelText(model)}`
     : `${TOOL_NAMES[tool]}, default model`;

@@ -23,7 +23,7 @@ pub fn sign_in_args(id: ToolId) -> &'static [&'static str] {
         // Antigravity has no sign-in command: it asks when it starts.
         ToolId::Antigravity => &[],
         // OpenCode has no account of its own.
-        ToolId::OpenCode => &[],
+        ToolId::OpenCode | ToolId::Other => &[],
     }
 }
 
@@ -40,6 +40,7 @@ pub fn sign_in_steps(id: ToolId) -> &'static str {
             "A window opens with Antigravity. Choose to sign in with Google, approve it in your browser, then close the window."
         }
         ToolId::OpenCode => "OpenCode needs no sign-in. Close the window.",
+        ToolId::Other => "Sign in with the tool's own command.",
     }
 }
 
@@ -98,7 +99,7 @@ fn npm_package(id: ToolId) -> Option<&'static str> {
         ToolId::ClaudeCode => Some("@anthropic-ai/claude-code"),
         ToolId::Codex => Some("@openai/codex"),
         ToolId::OpenCode => Some("opencode-ai"),
-        ToolId::Antigravity => None,
+        ToolId::Antigravity | ToolId::Other => None,
     }
 }
 
@@ -109,6 +110,7 @@ pub fn install_page(id: ToolId) -> &'static str {
         ToolId::Codex => "https://developers.openai.com/codex",
         ToolId::Antigravity => "https://antigravity.google/download",
         ToolId::OpenCode => "https://opencode.ai/docs",
+        ToolId::Other => "",
     }
 }
 
@@ -340,6 +342,7 @@ mod tests {
         for id in ToolId::ALL {
             assert!(install_page(id).starts_with("https://"), "{}", id.name());
         }
+        assert!(!ToolId::ALL.contains(&ToolId::Other));
         assert_eq!(npm_package(ToolId::OpenCode), Some("opencode-ai"));
         assert_eq!(npm_package(ToolId::Antigravity), None);
         let refused = open_install(ToolId::Antigravity).unwrap_err().to_string();

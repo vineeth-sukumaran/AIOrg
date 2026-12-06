@@ -232,6 +232,7 @@ mod tests {
             model: Some("maker/big".into()),
             write_access,
             service: Some(service(Some("ROUTER_KEY"))),
+            profile: None,
             timeout: Duration::from_secs(1),
         }
     }
