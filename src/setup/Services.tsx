@@ -5,6 +5,9 @@ import type { Billing, ProbeResult, Service } from "../api";
 
 const onWindows = navigator.userAgent.includes("Windows");
 
+/** Starts a sentence the engine wrote in lower case with a capital. */
+const sentence = (s: string) => (s.charAt(0).toUpperCase() + s.slice(1)).replace(/\.$/, "");
+
 const BILLING: { value: Billing; label: string }[] = [
   { value: "PayPerUse", label: "Billed for what is used" },
   { value: "PrepaidCredits", label: "Credits bought in advance" },
@@ -254,7 +257,7 @@ function ServiceRow({ service, onRemove }: { service: Service; onRemove: () => v
                       ? result
                       : result.answered
                         ? "Answered the test message."
-                        : `Did not answer the test message. ${result.message}`}
+                        : `Did not answer the test message. ${sentence(result.message)}.`}
                   </span>
                 </span>
               )}

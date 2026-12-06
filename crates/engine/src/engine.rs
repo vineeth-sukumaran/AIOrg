@@ -502,7 +502,11 @@ impl Engine {
             ) => Ok(ProbeResult {
                 tool,
                 answered: false,
-                message: e.to_string(),
+                message: match &e {
+                    // A refusal by a rule is already a sentence for the customer.
+                    EngineError::Rule(why) => why.clone(),
+                    other => other.to_string(),
+                },
                 model: None,
                 usage: Usage::default(),
             }),
